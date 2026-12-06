@@ -1,128 +1,136 @@
+<div align="center">
+
 # Muse Agent Bridge
 
-**零第三方 npm 依赖**的轻量级 AI Agent 桥接与共享记忆骨架：把远端 / 本地 CLI Agent（当前默认适配 Antigravity CLI `agy`，后续可扩展 Codex / Claude Code 等）封装为带鉴权的 HTTP 服务，打通 **Meta Muse 等前端助手 + 共享 MCP 长期记忆 + 低成本异步自动蒸馏 + 任务断点续跑账本（Task Ledger）**。
+**Zero-dependency HTTP bridge, task ledger, and auto-distilled shared MCP memory for CLI AI agents.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](package.json)
+[![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen.svg)](package.json)
+[![GitHub Stars](https://img.shields.io/github/stars/goutou2424-ux/muse-agent-bridge?style=social)](https://github.com/goutou2424-ux/muse-agent-bridge/stargazers)
+
+**English** | [简体中文](README_CN.md)
+
+</div>
 
 ---
 
-## 核心特性
+## Why `muse-agent-bridge`?
 
-- **零依赖纯 Node.js（Node 18+）**：只用内置模块，直接 `node src/bridge.js` 启动，无 `node_modules` 负担。
-- **常驻热会话（Warm Chat Worker）**：按 `channel` 复用 `stream-json` 长连接会话，减少冷启动耗时；空闲超时自动回收。
-- **长任务串行队列 + 超时熔断**：`/run` 支持后台执行、排队、进程组超时强杀（`SIGTERM -> SIGKILL`）与持久化作业状态。
-- **Task Ledger 断点续跑**：自带 `src/ledger-cli.js`，支持按 `task_key` 记录步骤状态、产物路径与幂等策略（`safe_retry` / `verify_before_retry` / `once_only`），中断后可安全 `resume`。
-- **共享长期记忆（MCP Memory 兼容）**：直接读写 `@modelcontextprotocol/server-memory` 的 JSONL 图谱，提供 `/memory` 查询与写入接口，多端 Agent 共用同一份知识图谱。
-- **低成本自动记忆蒸馏**：会话 `reset`、空闲回收或每日 Cron 兜底时，自动把近期 `/chat` 对话交给任意 OpenAI 兼容小模型提炼成精炼事实写入记忆图谱，自带敏感信息过滤（API Key / 密码 / 验证码 / 银行卡号）与 Outbox 通知。
-- **Outbox 长轮询通知**：支持 `GET /outbox?since=0&wait=30` 长轮询与 `POST /notify` 推送，方便手机端 / Muse 等客户端零轮询压力同步状态与记忆变更。
+Most terminal AI agents (Antigravity CLI, Claude Code, Codex CLI) live inside a local shell with isolated sessions, while existing memory stacks require heavy databases (Docker + Neo4j / Postgres / vector stores).
+
+`muse-agent-bridge` gives you a **single-process, zero-npm-dependency** Node.js backbone that turns your CLI agent into a stateful, multi-client service with shared long-term memory:
+
+| Solution | Dependencies & Infra | Cross-Client Bridge | Crash-Safe Resume (Ledger) | Auto Memory Distillation |
+| :--- | :--- | :---: | :---: | :---: |
+| Mem0 / Graphiti / OpenMemory | Docker + Vector/Graph DB | ❌ | ❌ | ✅ |
+| Telegram-only CLI Bridges | Tied to Telegram / tmux | ✅ (Telegram only) | ❌ | ❌ |
+| **`muse-agent-bridge`** | **Pure Node 18+, 0 deps** | ✅ (**Generic HTTP + Outbox**) | ✅ (**Step-level Idempotency**) | ✅ (**Any cheap OpenAI-compatible LLM**) |
 
 ---
 
-## 架构概览
+## Architecture
 
-```text
-+--------------------+         HTTP (X-Token / Tailscale)         +-----------------------------+
-|  Meta Muse / App   | <----------------------------------------> |      src/bridge.js          |
-|  or Custom Client  |   /chat  /run  /upload  /memory  /outbox   |  - Warm Stream Sessions     |
-+--------------------+                                            |  - Serial Job Queue         |
-                                                                  |  - Task Ledger Injector     |
-                                                                  |  - Outbox Long-Poll         |
-                                                                  +--------------+--------------+
-                                                                                 |
-                                           +-------------------------------------+----------------------------------+
-                                           |                                     |                                  |
-                                           v                                     v                                  v
-                               +-----------------------+             +-----------------------+          +-----------------------+
-                               |   CLI Agent (agy)     |             |   data/memory.json    |          |    src/distill.js     |
-                               |  + MCP memory / CDP   | <---------> |  (MCP JSONL Graph)    | <------- | OpenAI-compatible LLM |
-                               +-----------------------+             +-----------------------+          | (reset / idle / cron) |
-                                                                                                        +-----------------------+
+```mermaid
+flowchart LR
+    Client["Mobile / Web Client\n(Meta Muse, App, Script)"] <-->|"HTTP (X-Token / Tailscale)\n/chat /run /memory /outbox"| Bridge["src/bridge.js\n• Warm Stream Sessions\n• Serial Queue & Timeout\n• Task Ledger Injector\n• Outbox Long-Poll"]
+    Bridge <--> Agent["CLI Agent (agy)\n+ MCP Tools / CDP"]
+    Bridge <--> Memory[("data/memory.json\n(MCP Memory JSONL)")]
+    Agent <--> Memory
+    Bridge -->|"on reset / idle / cron"| Distill["src/distill.js\n(Low-Cost OpenAI-Compatible LLM)"]
+    Distill -->|"dedup + PII filter"| Memory
+    Distill -->|"notify"| Bridge
 ```
 
 ---
 
-## 快速开始
+## Key Features
 
-### 1. 准备配置
+- **Zero npm Dependencies**: Runs on pure Node.js 18+ built-in modules. Clone, configure `.env`, and start in 30 seconds.
+- **Warm Stream Sessions**: Keeps per-channel `stream-json` workers alive to eliminate cold-start latency, with automatic idle reaping.
+- **Task Ledger & Safe Resume (`src/ledger-cli.js`)**: Tracks step status, artifacts, and idempotency rules (`safe_retry` / `verify_before_retry` / `once_only`) so long-running jobs can resume safely without repeating side-effect actions.
+- **Shared MCP Memory Graph**: Reads and writes `@modelcontextprotocol/server-memory` JSONL directly, letting mobile assistants and CLI agents share one unified knowledge graph.
+- **Automated Low-Cost Memory Distillation (`src/distill.js`)**: Triggered on session `reset`, idle timeout, or daily cron. Sends recent `/chat` turns to any fast, cheap OpenAI-compatible model to extract durable facts—with built-in regex guardrails against API keys, passwords, OTPs, and card numbers.
+- **Outbox Long-Polling**: Push notifications via `POST /notify` (or `scripts/notify.sh`) and pull them with zero polling waste via `GET /outbox?since=0&wait=30`.
+
+---
+
+## 30-Second Quick Start
 
 ```bash
+git clone https://github.com/goutou2424-ux/muse-agent-bridge.git
+cd muse-agent-bridge
 cp .env.example .env
 ```
 
-编辑 `.env`，至少设置强随机 `BRIDGE_TOKEN`（可使用 `openssl rand -hex 24` 生成）：
-
-```env
-BRIDGE_HOST=127.0.0.1
-BRIDGE_PORT=8787
-BRIDGE_TOKEN=your-strong-random-token
-```
-
-### 2. 启动桥接服务
+Set a strong `BRIDGE_TOKEN` in `.env` (e.g. `openssl rand -hex 24`), then start the bridge:
 
 ```bash
 npm start
-# 或直接运行
-node src/bridge.js
 ```
 
-验证健康检查（`/health` 免鉴权）：
+Verify health (`/health` requires no token):
 
 ```bash
 curl http://127.0.0.1:8787/health
 ```
 
-### 3. 初始化共享记忆并测试蒸馏（可选）
-
-先通过 API 创建一个初始实体（或让 MCP `memory` 工具写入）：
+Seed an entity in the shared memory graph and test distillation (`dry-run`):
 
 ```bash
 curl -X POST http://127.0.0.1:8787/memory/observe \
   -H "X-Token: $BRIDGE_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"entityName":"User_Preferences","entityType":"Profile","observations":["2026-01-01: Prefers concise replies"]}'
-```
+  -d '{"entityName":"User_Preferences","entityType":"Profile","observations":["2026-01-01: Prefers concise answers"]}'
 
-在 `.env` 中填入 `DISTILL_API_BASE`、`DISTILL_API_KEY`、`DISTILL_MODEL` 后，可先用 dry-run 验证蒸馏：
-
-```bash
 npm run distill:dry
 ```
 
-### 4. 生产部署（systemd + cron）
-
-- systemd 服务模板见 [`examples/systemd/muse-agent-bridge.service.example`](examples/systemd/muse-agent-bridge.service.example)
-- 每日兜底蒸馏定时任务见 [`examples/crontab.example`](examples/crontab.example)
-- MCP 配置参考见 [`examples/mcp_config.example.json`](examples/mcp_config.example.json)
-
 ---
 
-## 核心 HTTP 接口
+## HTTP API Reference
 
-除 `GET /health` 外，所有接口均需在请求头携带 `X-Token: <BRIDGE_TOKEN>` 或 `Authorization: Bearer <BRIDGE_TOKEN>`。
+<details>
+<summary>Click to expand all endpoints (all routes except <code>/health</code> require <code>X-Token</code> or <code>Authorization: Bearer</code>)</summary>
 
-| 方法与路径 | 说明 |
+| Method & Path | Description |
 | :--- | :--- |
-| `GET /health` | 节点健康状态与可选 Chrome CDP 探测 |
-| `POST /chat` | 交互式对话（支持 `channel` 热会话、`files` 附件、`model`/`effort`、`reset`） |
-| `GET /chat/session?channel=...` | 查看当前频道会话状态 |
-| `POST /chat/reset` | 重置指定频道热会话（同时触发异步记忆蒸馏） |
-| `POST /run` | 提交长任务（支持 `task_key` / `resume` 结合 Ledger 断点续跑） |
-| `GET /jobs` / `GET /jobs/:id` | 查询作业列表或单个作业详情 |
-| `GET /queue` | 查看当前运行中与排队中的任务 |
-| `POST /upload` / `GET /uploads/:name` | Base64 文件/图片上传与回读 |
-| `GET /ledgers` / `GET /ledgers/:task_key` / `POST /ledgers/:task_key` | 查看或更新任务账本 |
-| `GET /memory?q=...` | 检索共享记忆图谱 |
-| `POST /memory/observe` / `POST /memory/relation` | 写入记忆观察或实体关系 |
-| `POST /memory/distill` | 手动触发一次记忆蒸馏（支持 `{"dryRun": true, "lookbackHours": 24}`） |
-| `GET /outbox?since=0&wait=30` | 长轮询拉取通知消息 |
-| `POST /notify` | 推送通知到 Outbox（也可直接调用 `./scripts/notify.sh`） |
-| `GET /models` / `GET /quota` / `GET /usage` | 查询后端模型列表与配额状态 |
+| `GET /health` | Node health check and optional Chrome CDP probe |
+| `POST /chat` | Interactive chat (`channel`, `files`, `model`, `effort`, `reset`) |
+| `GET /chat/session?channel=...` | Inspect active warm session state |
+| `POST /chat/reset` | Reset warm session for a channel (triggers async distillation) |
+| `POST /run` | Submit queued long-running job (`task_key` / `resume` with Ledger) |
+| `GET /jobs` / `GET /jobs/:id` | List recent jobs or fetch full job result |
+| `GET /queue` | Inspect currently running and queued jobs |
+| `POST /upload` / `GET /uploads/:name` | Upload Base64 files/images and serve attachments |
+| `GET /ledgers` / `GET /ledgers/:task_key` / `POST /ledgers/:task_key` | Read or update task ledger steps and artifacts |
+| `GET /memory?q=...` | Query shared MCP memory graph |
+| `POST /memory/observe` / `POST /memory/relation` | Append observations or relations to memory graph |
+| `POST /memory/distill` | Manually trigger memory distillation (`{"dryRun": true, "lookbackHours": 24}`) |
+| `GET /outbox?since=0&wait=30` | Long-poll outbound notifications |
+| `POST /notify` | Push notification to outbox (CLI wrapper: `./scripts/notify.sh`) |
+| `GET /models` / `GET /quota` / `GET /usage` | Query backend models and quota usage |
+
+</details>
 
 ---
 
-## 安全建议
+## Production & Security
 
-- **严禁将 `.env` 或 `data/` 提交到公开仓库**（已在 `.gitignore` 默认忽略）。
-- 建议仅监听 `127.0.0.1` 或 **Tailscale / WireGuard 内网 IP**，不要直接暴露到公网无 HTTPS 端口。
-- `src/distill.js` 内置了针对 API Key、密码、验证码、卡号的基础正则拦截，但仍建议在系统提示词中明确禁止记忆敏感凭证。
+- **Deployment templates**: [systemd service](examples/systemd/muse-agent-bridge.service.example) · [daily fallback cron](examples/crontab.example) · [MCP config](examples/mcp_config.example.json)
+- **Network**: Bind `BRIDGE_HOST` to `127.0.0.1` or a private **Tailscale / WireGuard** IP—avoid exposing plain HTTP to the public internet.
+- **Secrets**: `.env` and `data/` are excluded via `.gitignore`. `src/bridge.js` refuses to start if `BRIDGE_TOKEN` is unset.
+
+---
+
+## Roadmap
+
+- [x] Antigravity CLI (`agy`) warm stream-json bridge & serial task queue
+- [x] Step-level Task Ledger (`ledger-cli.js`) with idempotency policies
+- [x] Shared MCP memory graph + OpenAI-compatible auto-distillation
+- [ ] Pluggable backend adapters for **Claude Code** and **OpenAI Codex CLI**
+- [ ] Optional lightweight Web UI for outbox, jobs, and memory graph browsing
+- [ ] Official Docker image & one-line `docker compose` setup
 
 ---
 
