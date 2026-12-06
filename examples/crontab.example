@@ -1,0 +1,2 @@
+# Daily fallback memory distillation at 03:30
+30 3 * * * /usr/bin/node /path/to/muse-agent-bridge/src/distill.js >> /path/to/muse-agent-bridge/distill.log 2>&1

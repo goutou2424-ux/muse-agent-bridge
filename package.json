@@ -1,0 +1,30 @@
+{
+  "name": "muse-agent-bridge",
+  "version": "0.1.0",
+  "description": "Zero-dependency HTTP bridge for CLI AI agents with warm sessions, task ledgers, shared MCP memory graph, and automated low-cost memory distillation.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "main": "src/bridge.js",
+  "bin": {
+    "muse-agent-bridge": "src/bridge.js",
+    "muse-memory-distill": "src/distill.js",
+    "muse-ledger": "src/ledger-cli.js"
+  },
+  "scripts": {
+    "start": "node src/bridge.js",
+    "distill": "node src/distill.js",
+    "distill:dry": "node src/distill.js --dry-run",
+    "ledger": "node src/ledger-cli.js"
+  },
+  "keywords": [
+    "ai-agent",
+    "mcp",
+    "memory",
+    "bridge",
+    "antigravity",
+    "meta-muse",
+    "distillation"
+  ]
+}

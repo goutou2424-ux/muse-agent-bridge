@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+data/
+*.log
+*.tmp
+*.bak
+*.bak-*
+node_modules/
+.DS_Store
