@@ -33,10 +33,21 @@ function getConfig() {
 
   const dataDir = path.resolve(pick('DATA_DIR', path.join(ROOT_DIR, 'data')));
   const tzOffsetHours = Number(pick('DISTILL_TZ_OFFSET_HOURS', '8'));
+  const rawTranscriptDirs = pick('TRANSCRIPT_DIRS', '');
+  const transcriptDirs = rawTranscriptDirs
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean)
+    .map(d => path.resolve(d));
+  const sinceRaw = pick('DISTILL_TRANSCRIPT_SINCE', '');
+  const transcriptSinceMs = sinceRaw ? (Date.parse(sinceRaw) || 0) : 0;
 
   return {
     dataDir,
     jobsDir: path.resolve(pick('JOBS_DIR', path.join(dataDir, 'jobs'))),
+    chatSessionFile: path.resolve(pick('CHAT_SESSION_FILE', path.join(dataDir, 'chat-session.json'))),
+    transcriptDirs,
+    transcriptSinceMs,
     stateFile: path.resolve(pick('DISTILL_STATE_FILE', path.join(dataDir, 'distill-state.json'))),
     memoryFile: path.resolve(pick('MEMORY_FILE', path.join(dataDir, 'memory.json'))),
     notifyBin: pick('DISTILL_NOTIFY_BIN', path.join(ROOT_DIR, 'scripts', 'notify.sh')),
@@ -62,14 +73,16 @@ function loadState(stateFile) {
       return JSON.parse(fs.readFileSync(stateFile, 'utf8'));
     }
   } catch {}
-  return { lastDistilledAt: null, processedJobIds: [] };
+  return { lastDistilledAt: null, processedJobIds: [], lastTranscriptDistilledAt: null, processedTranscriptTurnIds: [] };
 }
 
 function saveState(stateFile, state) {
   ensureDir(path.dirname(stateFile));
   const trimmed = {
-    lastDistilledAt: state.lastDistilledAt,
+    lastDistilledAt: state.lastDistilledAt || null,
     processedJobIds: (state.processedJobIds || []).slice(-300),
+    lastTranscriptDistilledAt: state.lastTranscriptDistilledAt || null,
+    processedTranscriptTurnIds: (state.processedTranscriptTurnIds || []).slice(-500),
     lastRunSummary: state.lastRunSummary || null
   };
   const tmp = stateFile + '.tmp';
@@ -107,6 +120,141 @@ function formatOffsetDate(ms, offsetHours) {
   return new Date(ms + offsetHours * 3600 * 1000).toISOString().slice(0, 10);
 }
 
+function collectBridgeConversationIds(cfg) {
+  const ids = new Set();
+  try {
+    if (fs.existsSync(cfg.chatSessionFile)) {
+      const sess = JSON.parse(fs.readFileSync(cfg.chatSessionFile, 'utf8'));
+      for (const ch of Object.values(sess || {})) {
+        if (ch && ch.conversationId) ids.add(String(ch.conversationId));
+      }
+    }
+  } catch {}
+  try {
+    if (fs.existsSync(cfg.jobsDir)) {
+      for (const f of fs.readdirSync(cfg.jobsDir)) {
+        if (!f.endsWith('.json')) continue;
+        try {
+          const j = JSON.parse(fs.readFileSync(path.join(cfg.jobsDir, f), 'utf8'));
+          if (j && j.conversationId) ids.add(String(j.conversationId));
+        } catch {}
+      }
+    }
+  } catch {}
+  return ids;
+}
+
+function cleanTranscriptPrompt(raw) {
+  let s = String(raw || '');
+  const m = s.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i);
+  if (m) {
+    s = m[1];
+  } else {
+    s = s
+      .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
+      .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gi, '');
+  }
+  return s.trim();
+}
+
+function collectRecentTranscriptTurns(cfg, state, lookbackHours = 24) {
+  const dirs = (cfg.transcriptDirs || []).filter(d => d && fs.existsSync(d));
+  if (dirs.length === 0) return [];
+
+  const processedSet = new Set(state.processedTranscriptTurnIds || []);
+  const lookbackCutoff = Date.now() - lookbackHours * 3600 * 1000;
+  const baseCutoff = state.lastTranscriptDistilledAt
+    ? Math.max(Date.parse(state.lastTranscriptDistilledAt) - 5 * 60 * 1000, lookbackCutoff)
+    : lookbackCutoff;
+  const cutoffMs = Math.max(cfg.transcriptSinceMs || 0, baseCutoff);
+  const bridgeCids = collectBridgeConversationIds(cfg);
+  const turns = [];
+
+  for (const dir of dirs) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const cid = ent.name;
+      if (bridgeCids.has(cid)) continue;
+
+      const candidates = [
+        path.join(dir, cid, '.system_generated', 'logs', 'transcript.jsonl'),
+        path.join(dir, cid, 'transcript.jsonl')
+      ];
+      const transcriptPath = candidates.find(p => fs.existsSync(p));
+      if (!transcriptPath) continue;
+
+      let stat;
+      try {
+        stat = fs.statSync(transcriptPath);
+      } catch {
+        continue;
+      }
+      if (stat.mtimeMs < cutoffMs) continue;
+
+      let lines;
+      try {
+        lines = fs.readFileSync(transcriptPath, 'utf8').split(/\r?\n/);
+      } catch {
+        continue;
+      }
+
+      let currentUser = null;
+      let lastReply = null;
+      let lastReplyTs = 0;
+
+      const flushTurn = () => {
+        if (!currentUser || !lastReply) return;
+        const ts = lastReplyTs || currentUser.ts;
+        if (!ts || ts < cutoffMs) return;
+        const turnId = `transcript:${cid}:${currentUser.stepIndex}`;
+        if (processedSet.has(turnId)) return;
+        turns.push({
+          id: turnId,
+          source: 'transcript',
+          ts,
+          localTime: formatOffsetTime(ts, cfg.tzOffsetHours),
+          prompt: currentUser.prompt.slice(0, 300),
+          reply: lastReply.slice(0, 450)
+        });
+      };
+
+      for (const line of lines) {
+        if (!line) continue;
+        let obj;
+        try {
+          obj = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (obj.type === 'USER_INPUT' && obj.source === 'USER_EXPLICIT') {
+          flushTurn();
+          const prompt = cleanTranscriptPrompt(obj.content);
+          const ts = Date.parse(obj.created_at || '') || 0;
+          currentUser = prompt ? { stepIndex: obj.step_index ?? 0, ts, prompt } : null;
+          lastReply = null;
+          lastReplyTs = 0;
+        } else if (obj.type === 'PLANNER_RESPONSE' && typeof obj.content === 'string' && obj.content.trim()) {
+          if (currentUser) {
+            lastReply = obj.content.trim();
+            lastReplyTs = Date.parse(obj.created_at || '') || currentUser.ts;
+          }
+        }
+      }
+      flushTurn();
+    }
+  }
+
+  turns.sort((a, b) => a.ts - b.ts);
+  return turns;
+}
+
 function collectRecentChatTurns(cfg, state, lookbackHours = 24) {
   if (!fs.existsSync(cfg.jobsDir)) return [];
   const processedSet = new Set(state.processedJobIds || []);
@@ -124,7 +272,6 @@ function collectRecentChatTurns(cfg, state, lookbackHours = 24) {
       const job = JSON.parse(fs.readFileSync(full, 'utf8'));
       if (!job || job.status !== 'done') continue;
       if (processedSet.has(job.id)) continue;
-      // Skip scheduled/automation jobs with a task_key; only distill interactive /chat turns
       if (job.task_key) continue;
       const reply = (job.reply || '').trim();
       const prompt = (job.prompt || '').trim();
@@ -133,6 +280,7 @@ function collectRecentChatTurns(cfg, state, lookbackHours = 24) {
       if (ts < cutoffMs) continue;
       turns.push({
         id: job.id,
+        source: 'bridge',
         ts,
         localTime: formatOffsetTime(ts, cfg.tzOffsetHours),
         prompt: prompt.slice(0, 300),
@@ -141,7 +289,7 @@ function collectRecentChatTurns(cfg, state, lookbackHours = 24) {
     } catch {}
   }
   turns.sort((a, b) => a.ts - b.ts);
-  return turns.slice(-cfg.maxTurns);
+  return turns;
 }
 
 function containsSensitiveData(text) {
@@ -211,7 +359,12 @@ async function runDistill(options = {}) {
     }
 
     const state = loadState(cfg.stateFile);
-    const turns = collectRecentChatTurns(cfg, state, lookbackHours);
+    const bridgeTurns = collectRecentChatTurns(cfg, state, lookbackHours);
+    const transcriptTurns = collectRecentTranscriptTurns(cfg, state, lookbackHours);
+    const turns = [...bridgeTurns, ...transcriptTurns]
+      .sort((a, b) => a.ts - b.ts)
+      .slice(-cfg.maxTurns);
+
     if (turns.length === 0) {
       return { ok: true, skipped: true, reason: 'no_new_turns', added: [] };
     }
@@ -228,7 +381,7 @@ async function runDistill(options = {}) {
       return `[${e.name} (${e.entityType || 'Note'})]\n${obs}`;
     }).join('\n\n');
 
-    const convoText = turns.map((t, i) => `#${i + 1} [${t.localTime}]\nUser: ${t.prompt}\nAssistant: ${t.reply}`).join('\n\n');
+    const convoText = turns.map((t, i) => `#${i + 1} [${t.localTime} | ${t.source}]\nUser: ${t.prompt}\nAssistant: ${t.reply}`).join('\n\n');
     const todayStr = formatOffsetDate(Date.now(), cfg.tzOffsetHours);
 
     const systemPrompt = `You are a long-term memory distiller. Extract only durable, high-value facts from recent conversations that are NOT already recorded in the existing memory graph.
@@ -280,14 +433,20 @@ Strict rules:
           } catch {}
         }
       }
+      const newBridgeIds = turns.filter(t => t.source === 'bridge').map(t => t.id);
+      const newTranscriptIds = turns.filter(t => t.source === 'transcript').map(t => t.id);
       const nextState = {
-        lastDistilledAt: new Date().toISOString(),
-        processedJobIds: [...new Set([...(state.processedJobIds || []), ...turns.map(t => t.id)])],
+        lastDistilledAt: newBridgeIds.length > 0 ? new Date().toISOString() : (state.lastDistilledAt || null),
+        processedJobIds: [...new Set([...(state.processedJobIds || []), ...newBridgeIds])],
+        lastTranscriptDistilledAt: newTranscriptIds.length > 0 ? new Date().toISOString() : (state.lastTranscriptDistilledAt || null),
+        processedTranscriptTurnIds: [...new Set([...(state.processedTranscriptTurnIds || []), ...newTranscriptIds])],
         lastRunSummary: {
           at: new Date().toISOString(),
           reason,
           model: cfg.model,
           turnsScanned: turns.length,
+          bridgeTurns: newBridgeIds.length,
+          transcriptTurns: newTranscriptIds.length,
           addedCount: added.length,
           usage
         }

@@ -30,6 +30,10 @@ try {
   runMemoryDistill = require('./distill').runDistill;
 } catch (_) {}
 
+const adapters = require('./adapters');
+const DEFAULT_BACKEND = adapters.normalizeBackend(process.env.AGENT_BACKEND, 'agy');
+const UI_HTML_PATH = path.join(__dirname, 'ui.html');
+
 const HOST = process.env.BRIDGE_HOST || '127.0.0.1';
 const PORT = Number(process.env.BRIDGE_PORT || 8787);
 const TOKEN = (process.env.BRIDGE_TOKEN || '').trim();
@@ -74,6 +78,7 @@ if (process.env.AGY_PATH) AGY_ENV.PATH = process.env.AGY_PATH;
 if (process.env.HTTP_PROXY) AGY_ENV.HTTP_PROXY = process.env.HTTP_PROXY;
 if (process.env.HTTPS_PROXY) AGY_ENV.HTTPS_PROXY = process.env.HTTPS_PROXY;
 if (process.env.NO_PROXY) AGY_ENV.NO_PROXY = process.env.NO_PROXY;
+if (process.env.ALL_PROXY) AGY_ENV.ALL_PROXY = process.env.ALL_PROXY;
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -138,6 +143,102 @@ function parseAgyJsonOutput(rawOutput) {
 // Persistent Jobs Store (<DATA_DIR>/jobs/<id>.json)
 // ============================================================
 const jobs = new Map();
+const jobStreamListeners = new Map(); // jobId -> Set<{ res, heartbeat }>
+
+function writeSseEvent(res, event, data) {
+  if (!res || res.writableEnded || res.destroyed) return false;
+  try {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function addJobStreamListener(jobId, res) {
+  let set = jobStreamListeners.get(jobId);
+  if (!set) {
+    set = new Set();
+    jobStreamListeners.set(jobId, set);
+  }
+  const entry = { res, heartbeat: null };
+  entry.heartbeat = setInterval(() => {
+    if (res.writableEnded || res.destroyed) {
+      clearInterval(entry.heartbeat);
+      set.delete(entry);
+      return;
+    }
+    try { res.write(': ping\n\n'); } catch (_) {}
+  }, 15000);
+  set.add(entry);
+  res.on('close', () => {
+    clearInterval(entry.heartbeat);
+    set.delete(entry);
+    if (set.size === 0) jobStreamListeners.delete(jobId);
+  });
+  return entry;
+}
+
+function emitJobStreamEvent(jobId, event, data) {
+  const set = jobStreamListeners.get(jobId);
+  if (!set || set.size === 0) return;
+  for (const entry of Array.from(set)) {
+    if (!writeSseEvent(entry.res, event, data)) {
+      clearInterval(entry.heartbeat);
+      set.delete(entry);
+    }
+  }
+  if (set.size === 0) jobStreamListeners.delete(jobId);
+}
+
+function closeJobStreamListeners(jobId) {
+  const set = jobStreamListeners.get(jobId);
+  if (!set) return;
+  for (const entry of Array.from(set)) {
+    clearInterval(entry.heartbeat);
+    try {
+      if (!entry.res.writableEnded && !entry.res.destroyed) entry.res.end();
+    } catch (_) {}
+  }
+  jobStreamListeners.delete(jobId);
+}
+
+function isVerificationRequiredError(text) {
+  const s = String(text || '');
+  return /(Verification Required|Verify your account|PERMISSION_DENIED.*403|403.*PERMISSION_DENIED)/i.test(s);
+}
+
+function formatFallbackErrorReply(job) {
+  const errText = String((job && job.error) || '');
+  const backendLabel = (job && job.backend) ? `[${NODE_NAME}/${job.backend}]` : `[${NODE_NAME}]`;
+  if (/Warm worker closed \(bridge-shutdown\)/i.test(errText)) {
+    return `⚠️ ${backendLabel} Bridge restarted before the reply finished. Please send your message again.`;
+  }
+  if (isVerificationRequiredError(errText)) {
+    return `⚠️ ${backendLabel} Upstream returned 403 Verification Required. Complete account verification before retrying.`;
+  }
+  if (job && job.timedOut) {
+    return `⚠️ ${backendLabel} Execution timed out (>${job.timeoutSec || DEFAULT_JOB_TIMEOUT_SEC}s). Please retry or split the task.`;
+  }
+  if (/Warm worker exited unexpectedly/i.test(errText)) {
+    return `⚠️ ${backendLabel} Warm session exited unexpectedly. Please retry; if it persists, check upstream auth.`;
+  }
+  const agyMatch = errText.match(/AGY_ERROR:\s*(\{[^\n]+\})/);
+  if (agyMatch) {
+    try {
+      const obj = JSON.parse(agyMatch[1]);
+      if (obj && obj.short_error) {
+        return `⚠️ ${backendLabel} Execution failed: ${String(obj.short_error).slice(0, 220)}`;
+      }
+    } catch (_) {}
+  }
+  const errLines = errText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !/^warning:.*AppArmor/i.test(l));
+  const summary = (errLines[0] || 'Unknown error').slice(0, 220);
+  return `⚠️ ${backendLabel} Execution failed: ${summary}`;
+}
 
 function jobFilePath(id) {
   return path.join(JOBS_DIR, `${id}.json`);
@@ -874,6 +975,109 @@ function executeWarmChatEntry(entry, onReleased) {
   }
 }
 
+function executeAdapterEntry(entry, onComplete) {
+  const { job, timeoutSec, resolveDone, adapterFiles } = entry;
+  job.status = 'running';
+  job.dispatchedAt = new Date().toISOString();
+  job.steps = job.steps || [];
+  saveJob(job);
+
+  emitJobStreamEvent(job.id, 'init', {
+    jobId: job.id,
+    backend: job.backend,
+    status: job.status,
+    startedAt: job.dispatchedAt
+  });
+
+  adapters.runAdapterTurn(job.backend, {
+    prompt: job.prompt,
+    conversationId: job.conversationId || undefined,
+    model: job.model && job.model !== 'default' ? job.model : undefined,
+    effort: job.effort && job.effort !== 'default' && job.effort !== 'from-model' ? job.effort : undefined,
+    workdir: AGY_WORKDIR,
+    files: adapterFiles || [],
+    timeoutSec,
+    env: AGY_ENV,
+    onProgress: (step, allSteps) => {
+      job.steps = allSteps;
+      job.currentActivity = `${step.label}: ${step.detail}`.slice(0, 160);
+      emitJobStreamEvent(job.id, 'progress', {
+        jobId: job.id,
+        backend: job.backend,
+        step,
+        stepsCount: allSteps.length
+      });
+    },
+    onDelta: (text) => {
+      job.partialReply = text;
+      emitJobStreamEvent(job.id, 'delta', {
+        jobId: job.id,
+        backend: job.backend,
+        text
+      });
+    }
+  }).then((res) => {
+    job.status = 'done';
+    job.exitCode = res.exitCode ?? 0;
+    job.reply = res.reply || '';
+    job.output = job.reply;
+    job.steps = res.steps || job.steps || [];
+    job.usage = res.usage || null;
+    job.durationSec = res.durationSec || null;
+    if (res.conversationId) {
+      job.conversationId = res.conversationId;
+      if (job.isChat && job.chatChannel) {
+        const sessions = loadChatSessions();
+        const sessKey = `${job.chatChannel}:${job.backend}`;
+        sessions[sessKey] = {
+          conversationId: res.conversationId,
+          backend: job.backend,
+          model: job.model,
+          updatedAt: new Date().toISOString()
+        };
+        saveChatSessions(sessions);
+      }
+    }
+    job.finishedAt = new Date().toISOString();
+    saveJob(job);
+    emitJobStreamEvent(job.id, 'done', {
+      ok: true,
+      jobId: job.id,
+      backend: job.backend,
+      status: job.status,
+      conversationId: job.conversationId || null,
+      reply: job.reply,
+      usage: job.usage,
+      durationSec: job.durationSec,
+      steps: job.steps
+    });
+    closeJobStreamListeners(job.id);
+    if (resolveDone) resolveDone(job);
+    if (onComplete) onComplete();
+  }).catch((err) => {
+    job.status = 'error';
+    job.timedOut = Boolean(err && err.timedOut);
+    job.error = String((err && err.message) || err);
+    job.steps = (err && err.steps) || job.steps || [];
+    job.durationSec = (err && err.durationSec) || null;
+    job.reply = formatFallbackErrorReply(job);
+    job.finishedAt = new Date().toISOString();
+    saveJob(job);
+    emitJobStreamEvent(job.id, 'done', {
+      ok: false,
+      jobId: job.id,
+      backend: job.backend,
+      status: job.status,
+      reply: job.reply,
+      error: job.error,
+      steps: job.steps
+    });
+    closeJobStreamListeners(job.id);
+    if (resolveDone) resolveDone(job);
+    if (onComplete) onComplete();
+  });
+}
+
 function processBrowserQueue() {
   if (activeBrowserEntry || browserQueue.length === 0) return;
   const next = browserQueue.shift();
@@ -883,7 +1087,9 @@ function processBrowserQueue() {
     activeBrowserEntry = null;
     processBrowserQueue();
   };
-  if (next.isWarmChat) {
+  if (next.isAdapter) {
+    executeAdapterEntry(next, doneCb);
+  } else if (next.isWarmChat) {
     executeWarmChatEntry(next, doneCb);
   } else {
     executeJobEntry(next, doneCb);
@@ -1016,14 +1222,37 @@ function fetchLiveModels() {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
 
-  if (req.method === 'GET' && url.pathname === '/health') {
-    const cdpOk = await checkChromeCdp();
-    return json(res, 200, { ok: true, node: NODE_NAME, chrome_cdp: cdpOk });
+  if (req.method === 'GET' && (url.pathname === '/ui' || url.pathname === '/ui/')) {
+    if (!fs.existsSync(UI_HTML_PATH)) {
+      return json(res, 404, { error: 'UI file not found' });
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return res.end(fs.readFileSync(UI_HTML_PATH, 'utf8'));
   }
 
-  const auth = req.headers['x-token'] || (req.headers['authorization'] || '').replace(/^Bearer\s+/i, '');
+  if (req.method === 'GET' && url.pathname === '/health') {
+    const cdpOk = await checkChromeCdp();
+    return json(res, 200, {
+      ok: true,
+      version: '0.2.0',
+      node: NODE_NAME,
+      defaultBackend: DEFAULT_BACKEND,
+      ui: '/ui',
+      chrome_cdp: cdpOk,
+      jobsCount: jobs.size,
+      queueLength: browserQueue.length
+    });
+  }
+
+  const auth = req.headers['x-token']
+    || (req.headers['authorization'] || '').replace(/^Bearer\s+/i, '')
+    || (url.pathname.endsWith('/stream') ? (url.searchParams.get('token') || '') : '');
   if (auth !== TOKEN) {
     return json(res, 401, { error: 'Unauthorized: missing or invalid X-Token' });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/backends') {
+    return json(res, 200, adapters.listBackends({ defaultBackend: DEFAULT_BACKEND }, AGY_ENV));
   }
 
   if (req.method === 'GET' && url.pathname === '/models') {
@@ -1350,6 +1579,39 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { jobs: list });
   }
 
+  if (req.method === 'GET' && url.pathname.startsWith('/jobs/') && url.pathname.endsWith('/stream')) {
+    const id = url.pathname.slice('/jobs/'.length, -'/stream'.length);
+    const job = jobs.get(id);
+    if (!job) return json(res, 404, { error: 'Job not found' });
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no'
+    });
+    writeSseEvent(res, 'init', {
+      jobId: job.id,
+      backend: job.backend || 'agy',
+      status: job.status,
+      steps: job.steps || [],
+      startedAt: job.startedAt
+    });
+    if (job.status === 'done' || job.status === 'error') {
+      writeSseEvent(res, 'done', {
+        ok: job.status === 'done',
+        jobId: job.id,
+        backend: job.backend || 'agy',
+        status: job.status,
+        reply: job.reply || '',
+        error: job.error || '',
+        steps: job.steps || []
+      });
+      return res.end();
+    }
+    addJobStreamListener(job.id, res);
+    return;
+  }
+
   if (req.method === 'GET' && url.pathname.startsWith('/jobs/')) {
     const id = url.pathname.slice('/jobs/'.length);
     const job = loadJob(id);
@@ -1457,12 +1719,21 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: 'Invalid model identifier' });
       }
 
+      const backend = adapters.normalizeBackend(parsed.backend, DEFAULT_BACKEND);
+      const wantStream = parsed.stream === true;
       const sessions = loadChatSessions();
+      const sessKey = backend === 'agy' ? channel : `${channel}:${backend}`;
       const requestedConvId = parsed.conversationId ? String(parsed.conversationId).trim() : '';
-      const existingConvId = shouldReset ? '' : (requestedConvId || (sessions[channel] && sessions[channel].conversationId) || '');
+      const existingConvId = shouldReset ? '' : (requestedConvId || (sessions[sessKey] && sessions[sessKey].conversationId) || '');
       if (existingConvId && !/^[a-zA-Z0-9_-]{8,128}$/.test(existingConvId)) {
         return json(res, 400, { error: 'Invalid conversationId' });
       }
+
+      const safeAdapterFiles = Array.isArray(parsed.files)
+        ? parsed.files
+            .map((f) => String(f || '').trim())
+            .filter((f) => f.startsWith(UPLOADS_DIR + '/') && !f.includes('..') && fs.existsSync(f))
+        : [];
 
       const id = crypto.randomBytes(6).toString('hex');
       const now = new Date().toISOString();
@@ -1474,6 +1745,7 @@ const server = http.createServer(async (req, res) => {
 
       const job = {
         id,
+        backend,
         status: parallel ? 'running' : 'queued',
         isChat: true,
         chatChannel: channel,
@@ -1489,6 +1761,7 @@ const server = http.createServer(async (req, res) => {
         output: '',
         reply: '',
         error: '',
+        steps: [],
         timeoutSec,
         timedOut: false,
         warmReused: false,
@@ -1502,6 +1775,23 @@ const server = http.createServer(async (req, res) => {
         resolveDone = resolve;
       });
 
+      if (wantStream) {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          'Connection': 'keep-alive',
+          'X-Accel-Buffering': 'no'
+        });
+        addJobStreamListener(job.id, res);
+        writeSseEvent(res, 'init', {
+          jobId: job.id,
+          backend,
+          channel,
+          status: job.status
+        });
+      }
+
+      const isAdapter = backend !== 'agy';
       const warmConfig = { conversationId: existingConvId, model: rawModel, effort };
       const existingWorker = warmWorkers.get(channel);
       const canUseWarmParallel = parallel && (!existingWorker || !existingWorker.busy);
@@ -1510,11 +1800,15 @@ const server = http.createServer(async (req, res) => {
         args,
         timeoutSec,
         resolveDone,
-        isWarmChat: !parallel || canUseWarmParallel,
+        isAdapter,
+        adapterFiles: safeAdapterFiles,
+        isWarmChat: !isAdapter && (!parallel || canUseWarmParallel),
         warmConfig
       };
       if (parallel) {
-        if (entry.isWarmChat) {
+        if (entry.isAdapter) {
+          executeAdapterEntry(entry, null);
+        } else if (entry.isWarmChat) {
           executeWarmChatEntry(entry, null);
         } else {
           executeJobEntry(entry, null);
@@ -1524,6 +1818,26 @@ const server = http.createServer(async (req, res) => {
         processBrowserQueue();
       }
 
+      if (wantStream) {
+        await donePromise;
+        if (!res.writableEnded && !res.destroyed) {
+          if (job.status === 'error' && !job.reply) job.reply = formatFallbackErrorReply(job);
+          writeSseEvent(res, 'done', {
+            ok: job.status === 'done',
+            jobId: job.id,
+            backend,
+            channel,
+            status: job.status,
+            conversationId: job.conversationId || null,
+            reply: job.reply || '',
+            error: job.error || '',
+            steps: job.steps || []
+          });
+          res.end();
+        }
+        return;
+      }
+
       if (waitSec > 0) {
         await Promise.race([
           donePromise,
@@ -1531,15 +1845,25 @@ const server = http.createServer(async (req, res) => {
         ]);
       }
 
+      if (job.status === 'error' && !job.reply) {
+        job.reply = formatFallbackErrorReply(job);
+      }
+      if (job.status === 'error' && isVerificationRequiredError(job.error)) {
+        destroyWarmWorker(channel, 'verification-required');
+      }
+
       return json(res, 200, {
         ok: job.status === 'done',
         status: job.status,
         jobId: job.id,
+        backend,
         channel,
         conversationId: job.conversationId || null,
         warmReused: Boolean(job.warmReused),
         reply: job.reply || '',
-        error: job.error || ''
+        error: job.error || '',
+        steps: job.steps || [],
+        durationSec: job.durationSec || null
       });
     } catch (e) {
       return json(res, 400, { error: String(e.message || e) });
@@ -1644,10 +1968,16 @@ const server = http.createServer(async (req, res) => {
         resolveDone = resolve;
       });
 
-      const entry = { job, args, timeoutSec, resolveDone };
+      const runBackend = adapters.normalizeBackend(parsed.backend, DEFAULT_BACKEND);
+      job.backend = runBackend;
+      const entry = { job, args, timeoutSec, resolveDone, isAdapter: runBackend !== 'agy' };
 
       if (parallel) {
-        executeJobEntry(entry, null);
+        if (entry.isAdapter) {
+          executeAdapterEntry(entry, null);
+        } else {
+          executeJobEntry(entry, null);
+        }
       } else {
         browserQueue.push(entry);
         processBrowserQueue();

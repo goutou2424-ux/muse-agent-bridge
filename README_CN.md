@@ -123,14 +123,26 @@ npm run distill:dry
 
 ---
 
+## v0.2.0 新特性
+
+- **可插拔多后端适配（`src/adapters/index.js`）**：支持 Antigravity CLI（`agy`）、**OpenAI Codex CLI**（`codex`）与 **Claude Code**（`claude-code`），可通过 `AGENT_BACKEND` 全局指定或在 `POST /chat` / `POST /run` 中按请求传 `"backend"` 动态切换；`GET /backends` 可实时查看各 CLI 安装与版本状态。
+- **实时 SSE 流式推送**：`POST /chat` 传入 `"stream": true` 或订阅 `GET /jobs/:id/stream`，实时接收 `init`、`progress`、`delta`、`done` 事件，并内置 403/限流/超时可读错误兜底。
+- **零依赖轻量 Web 控制台（`GET /ui`）**：无需前端构建，单页查看后端状态、直接发起 SSE 对话、浏览 Jobs / Outbox 与检索共享 MCP 记忆图谱。
+- **多端对话记忆蒸馏**：在 `.env` 配置 `TRANSCRIPT_DIRS` 即可自动扫描多端同步的 `transcript.jsonl` 并去重蒸馏进共享记忆。
+- **Docker 一键部署**：附带 `Dockerfile` 与 `docker-compose.yml`，`cp .env.example .env && docker compose up -d` 即可启动。
+
+---
+
 ## Roadmap
 
 - [x] Antigravity CLI (`agy`) 热会话桥接与串行任务队列
 - [x] 步骤级 Task Ledger（`ledger-cli.js`）与幂等保护
 - [x] 共享 MCP 记忆图谱 + OpenAI 兼容自动蒸馏
-- [ ] 可插拔后端适配：**Claude Code** 与 **OpenAI Codex CLI**
-- [ ] 轻量 Web 面板（查看 Outbox、Jobs 与记忆图谱）
-- [ ] 官方 Docker 镜像与一键 `docker compose` 部署
+- [x] 可插拔后端适配：**OpenAI Codex CLI** 与 **Claude Code**（`GET /backends`，请求支持 `backend: "agy" | "codex" | "claude-code"`）
+- [x] 实时 **SSE 流式进度**（`POST /chat` 支持 `stream: true`，新增 `GET /jobs/:id/stream`）与可读错误兜底回显
+- [x] 多端 `transcript.jsonl` 记忆自动蒸馏（`TRANSCRIPT_DIRS`）
+- [x] 零依赖轻量 **Web 控制台**（`GET /ui`：后端状态、SSE 实时对话、Jobs、Outbox、记忆图谱检索）
+- [x] 开箱即用 `Dockerfile` 与一键 `docker compose up -d` 部署
 
 ---
 

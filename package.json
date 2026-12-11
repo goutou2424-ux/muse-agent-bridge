@@ -1,7 +1,7 @@
 {
   "name": "muse-agent-bridge",
-  "version": "0.1.0",
-  "description": "Zero-dependency HTTP bridge for CLI AI agents with warm sessions, task ledgers, shared MCP memory graph, and automated low-cost memory distillation.",
+  "version": "0.2.0",
+  "description": "Zero-dependency HTTP/SSE bridge for CLI AI agents (Antigravity, OpenAI Codex CLI, Claude Code) with warm sessions, task ledgers, lightweight Web UI, shared MCP memory graph, and automated low-cost memory distillation.",
   "license": "MIT",
   "engines": {
     "node": ">=18.0.0"
@@ -24,6 +24,9 @@
     "memory",
     "bridge",
     "antigravity",
+    "codex",
+    "claude-code",
+    "sse",
     "meta-muse",
     "distillation"
   ]

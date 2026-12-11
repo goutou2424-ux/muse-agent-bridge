@@ -123,14 +123,26 @@ npm run distill:dry
 
 ---
 
+## What's New in v0.2.0
+
+- **Pluggable CLI Backends (`src/adapters/index.js`)**: Switch between Antigravity CLI (`agy`), **OpenAI Codex CLI** (`codex`), and **Claude Code** (`claude-code`) globally via `AGENT_BACKEND` or per request via `"backend"` in `POST /chat` and `POST /run`. Check installation & versions at `GET /backends`.
+- **Live SSE Streaming**: Pass `"stream": true` to `POST /chat` or subscribe to `GET /jobs/:id/stream` for real-time `init`, `progress`, `delta`, and `done` events.
+- **Zero-Dependency Web UI (`GET /ui`)**: Built-in single-page console to inspect backends, chat over SSE, monitor jobs/outbox, and search the shared MCP memory graph.
+- **Multi-Source Memory Distillation**: Configure `TRANSCRIPT_DIRS` in `.env` to distill synced desktop/CLI `transcript.jsonl` files alongside bridge jobs.
+- **Docker Compose Deployment**: Run `cp .env.example .env && docker compose up -d` out of the box.
+
+---
+
 ## Roadmap
 
 - [x] Antigravity CLI (`agy`) warm stream-json bridge & serial task queue
 - [x] Step-level Task Ledger (`ledger-cli.js`) with idempotency policies
 - [x] Shared MCP memory graph + OpenAI-compatible auto-distillation
-- [ ] Pluggable backend adapters for **Claude Code** and **OpenAI Codex CLI**
-- [ ] Optional lightweight Web UI for outbox, jobs, and memory graph browsing
-- [ ] Official Docker image & one-line `docker compose` setup
+- [x] Pluggable backend adapters for **OpenAI Codex CLI** and **Claude Code** (`GET /backends`, `backend: "agy" | "codex" | "claude-code"`)
+- [x] Real-time **SSE streaming** (`POST /chat` with `stream: true`, `GET /jobs/:id/stream`) & readable fallback error replies
+- [x] Multi-device `transcript.jsonl` memory distillation (`TRANSCRIPT_DIRS`)
+- [x] Optional zero-dependency **Web UI Console** (`GET /ui`) for backends, live SSE chat, jobs, outbox, and memory graph browsing
+- [x] Ready-to-use `Dockerfile` & one-line `docker compose up -d` setup
 
 ---
 

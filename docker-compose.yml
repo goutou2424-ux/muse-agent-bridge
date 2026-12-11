@@ -1,0 +1,20 @@
+services:
+  muse-agent-bridge:
+    build: .
+    image: muse-agent-bridge:0.2.0
+    container_name: muse-agent-bridge
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BRIDGE_HOST: 0.0.0.0
+      BRIDGE_PORT: ${BRIDGE_PORT:-8787}
+      DATA_DIR: /app/data
+      MEMORY_FILE: /app/data/memory.json
+    ports:
+      - "${BRIDGE_PORT:-8787}:8787"
+    volumes:
+      - ./data:/app/data
+      # Optional: mount host CLI binaries or shared MCP memory graph
+      # - /path/to/memory.json:/app/data/memory.json
+      # - ${HOME}/.codex:/home/node/.codex

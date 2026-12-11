@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Muse Agent Bridge Console</title>
+<style>
+  :root {
+    --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #f1f5f9;
+    --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--border); background: #0b1220; position: sticky; top: 0; z-index: 10; }
+  h1 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #1e293b; border: 1px solid var(--border); color: var(--muted); }
+  .badge.ok { color: #86efac; border-color: #166534; background: #052e16; }
+  .badge.err { color: #fca5a5; border-color: #991b1b; background: #450a0a; }
+  .badge.warn { color: #fde68a; border-color: #92400e; background: #451a03; }
+  .auth { display: flex; gap: 8px; align-items: center; }
+  input, select, textarea, button { font: inherit; color: var(--text); background: #0f172a; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; background: #1d4ed8; border-color: #2563eb; font-weight: 500; }
+  button:hover { background: #2563eb; }
+  button.secondary { background: #1e293b; border-color: var(--border); }
+  button.secondary:hover { background: #334155; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab { background: var(--card); border: 1px solid var(--border); padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  .tab.active { background: #1d4ed8; border-color: #3b82f6; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .card h2 { margin: 0 0 10px; font-size: 14px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .list { display: flex; flex-direction: column; gap: 8px; max-height: 520px; overflow: auto; }
+  .item { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 13px; }
+  .item-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 4px; flex-wrap: wrap; }
+  pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #cbd5e1; }
+  .hidden { display: none !important; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  textarea { width: 100%; min-height: 76px; resize: vertical; }
+</style>
+</head>
+<body>
+<header>
+  <h1>
+    <span>Muse Agent Bridge</span>
+    <span id="healthBadge" class="badge">Connecting...</span>
+  </h1>
+  <div class="auth">
+    <input id="tokenInput" type="password" placeholder="X-Token" style="width:200px" />
+    <button onclick="saveTokenAndRefresh()">Connect</button>
+    <button class="secondary" onclick="refreshAll()">Refresh</button>
+  </div>
+</header>
+
+<main>
+  <div class="tabs">
+    <div class="tab active" data-tab="overview" onclick="switchTab('overview')">Overview & Chat</div>
+    <div class="tab" data-tab="jobs" onclick="switchTab('jobs')">Jobs</div>
+    <div class="tab" data-tab="outbox" onclick="switchTab('outbox')">Outbox</div>
+    <div class="tab" data-tab="memory" onclick="switchTab('memory')">Memory Graph</div>
+  </div>
+
+  <section id="panel-overview" class="grid" style="grid-template-columns: 1fr;">
+    <div class="grid" id="backendsGrid"></div>
+    <div class="card">
+      <h2>
+        <span>Quick Chat (Live SSE)</span>
+        <div class="row">
+          <select id="chatBackend">
+            <option value="">Default Backend</option>
+            <option value="agy">agy (Antigravity)</option>
+            <option value="codex">codex (OpenAI Codex)</option>
+            <option value="claude-code">claude-code (Claude Code)</option>
+          </select>
+          <input id="chatChannel" value="web-ui" placeholder="channel" style="width:110px" />
+        </div>
+      </h2>
+      <textarea id="chatPrompt" placeholder="Send a prompt to the selected CLI agent backend..."></textarea>
+      <div class="row" style="margin-top:8px;justify-content:space-between;">
+        <span id="chatStatus" class="muted">Idle</span>
+        <button id="sendBtn" onclick="sendChat()">Send (SSE)</button>
+      </div>
+      <pre id="chatOutput" style="margin-top:10px;padding:10px;background:#0f172a;border-radius:8px;min-height:60px;"></pre>
+    </div>
+  </section>
+
+  <section id="panel-jobs" class="card hidden">
+    <h2><span>Recent Jobs</span><span id="jobsCount" class="muted"></span></h2>
+    <div id="jobsList" class="list"></div>
+  </section>
+
+  <section id="panel-outbox" class="card hidden">
+    <h2><span>Outbox Notifications</span><span id="outboxCount" class="muted"></span></h2>
+    <div id="outboxList" class="list"></div>
+  </section>
+
+  <section id="panel-memory" class="card hidden">
+    <h2>
+      <span>Shared Memory Graph</span>
+      <div class="row">
+        <input id="memQuery" placeholder="Search entities / observations..." onkeydown="if(event.key==='Enter')loadMemory()" />
+        <button class="secondary" onclick="loadMemory()">Search</button>
+      </div>
+    </h2>
+    <div id="memoryList" class="list"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = localStorage.getItem('mab_token') || '';
+$('tokenInput').value = token;
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({}, opts.headers || {});
+  if (token) headers['X-Token'] = token;
+  const resp = await fetch(path, Object.assign({}, opts, { headers }));
+  if (!resp.ok) {
+    const t = await resp.text();
+    throw new Error(`HTTP ${resp.status}: ${t.slice(0, 160)}`);
+  }
+  return resp.json();
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === name));
+  ['overview','jobs','outbox','memory'].forEach(p => $('panel-' + p).classList.toggle('hidden', p !== name));
+  if (name === 'jobs') loadJobs();
+  if (name === 'outbox') loadOutbox();
+  if (name === 'memory') loadMemory();
+}
+
+function saveTokenAndRefresh() {
+  token = $('tokenInput').value.trim();
+  localStorage.setItem('mab_token', token);
+  refreshAll();
+}
+
+async function loadHealth() {
+  try {
+    const h = await fetch('/health').then(r => r.json());
+    $('healthBadge').textContent = `${h.node} · v${h.version || '0.2.0'} · default=${h.defaultBackend || 'agy'}`;
+    $('healthBadge').className = 'badge ok';
+  } catch (e) {
+    $('healthBadge').textContent = 'Offline';
+    $('healthBadge').className = 'badge err';
+  }
+}
+
+async function loadBackends() {
+  if (!token) {
+    $('backendsGrid').innerHTML = '<div class="card"><span class="muted">Enter X-Token above and click Connect to load backends, jobs, outbox, and memory graph.</span></div>';
+    return;
+  }
+  try {
+    const data = await api('/backends');
+    const entries = Object.entries(data.backends || {});
+    $('backendsGrid').innerHTML = entries.map(([key, b]) => `
+      <div class="card">
+        <h2>
+          <span>${esc(b.name)} (${esc(key)})</span>
+          <span class="badge ${b.available ? 'ok' : 'err'}">${b.available ? 'Installed' : 'Not Found'}</span>
+        </h2>
+        <div class="muted">Version: ${esc(b.version || '—')}</div>
+        <div class="muted">Binary: ${esc(b.bin || '—')}</div>
+        <div class="muted" style="margin-top:6px;">Features: ${(b.features || []).map(esc).join(', ')}</div>
+      </div>
+    `).join('');
+  } catch (e) {
+    $('backendsGrid').innerHTML = `<div class="card"><span class="badge err">${esc(e.message)}</span></div>`;
+  }
+}
+
+async function loadJobs() {
+  if (!token) return;
+  try {
+    const data = await api('/jobs?limit=30');
+    const items = data.jobs || [];
+    $('jobsCount').textContent = `${items.length} shown`;
+    $('jobsList').innerHTML = items.length ? items.map(j => `
+      <div class="item">
+        <div class="item-head">
+          <div><strong>${esc(j.id)}</strong> <span class="badge">${esc(j.backend || 'agy')}</span> <span class="badge ${j.status==='done'?'ok':(j.status==='error'?'err':'warn')}">${esc(j.status)}</span></div>
+          <span class="muted">${esc((j.startedAt || '').replace('T',' ').slice(0,19))}${j.durationSec ? ' · ' + j.durationSec + 's' : ''}</span>
+        </div>
+        <div class="muted">Prompt: ${esc((j.prompt || '').slice(0, 160))}</div>
+        ${j.reply ? `<pre>${esc(j.reply.slice(0, 400))}</pre>` : (j.error ? `<pre style="color:#fca5a5">${esc(j.error.slice(0, 300))}</pre>` : '')}
+      </div>
+    `).join('') : '<div class="muted">No jobs yet.</div>';
+  } catch (e) {
+    $('jobsList').innerHTML = `<div class="badge err">${esc(e.message)}</div>`;
+  }
+}
+
+async function loadOutbox() {
+  if (!token) return;
+  try {
+    const data = await api('/outbox?limit=30');
+    const items = (data.messages || []).slice().reverse();
+    $('outboxCount').textContent = `${items.length} messages`;
+    $('outboxList').innerHTML = items.length ? items.map(m => `
+      <div class="item">
+        <div class="item-head">
+          <strong>${esc(m.title || 'Notification')}</strong>
+          <span class="badge ${m.level==='alert'?'err':(m.level==='warn'?'warn':'ok')}">${esc(m.level || 'info')}</span>
+        </div>
+        <div class="muted">${esc(m.createdAt || '')} · ${esc(m.source || '')}</div>
+        <pre>${esc(m.message || '')}</pre>
+      </div>
+    `).join('') : '<div class="muted">Outbox is empty.</div>';
+  } catch (e) {
+    $('outboxList').innerHTML = `<div class="badge err">${esc(e.message)}</div>`;
+  }
+}
+
+async function loadMemory() {
+  if (!token) return;
+  try {
+    const q = $('memQuery').value.trim();
+    const data = await api('/memory' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    const entities = data.entities || [];
+    $('memoryList').innerHTML = entities.length ? entities.map(ent => `
+      <div class="item">
+        <div class="item-head">
+          <strong>${esc(ent.name)}</strong>
+          <span class="badge">${esc(ent.entityType || 'Note')} · ${(ent.observations || []).length} obs</span>
+        </div>
+        <pre>${(ent.observations || []).slice(-12).map(o => '• ' + esc(o)).join('\n')}</pre>
+      </div>
+    `).join('') : '<div class="muted">No matching memory entities.</div>';
+  } catch (e) {
+    $('memoryList').innerHTML = `<div class="badge err">${esc(e.message)}</div>`;
+  }
+}
+
+async function sendChat() {
+  const prompt = $('chatPrompt').value.trim();
+  if (!prompt) return;
+  if (!token) { alert('Please enter X-Token first.'); return; }
+  $('sendBtn').disabled = true;
+  $('chatStatus').textContent = 'Streaming...';
+  $('chatOutput').textContent = '';
+  try {
+    const body = {
+      prompt,
+      channel: $('chatChannel').value.trim() || 'web-ui',
+      stream: true
+    };
+    const b = $('chatBackend').value;
+    if (b) body.backend = b;
+
+    const resp = await fetch('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Token': token },
+      body: JSON.stringify(body)
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let stepsLog = [];
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split('\n\n');
+      buf = parts.pop();
+      for (const chunk of parts) {
+        const evMatch = chunk.match(/^event:\s*(.+)$/m);
+        const dataMatch = chunk.match(/^data:\s*(.+)$/m);
+        if (!dataMatch) continue;
+        const ev = evMatch ? evMatch[1].trim() : 'message';
+        const payload = JSON.parse(dataMatch[1]);
+        if (ev === 'progress' && payload.step) {
+          stepsLog.push(`[${payload.step.label}] ${payload.step.detail}`);
+          $('chatStatus').textContent = `Running (${stepsLog.length} steps)...`;
+          $('chatOutput').textContent = stepsLog.join('\n');
+        } else if (ev === 'delta' && payload.text) {
+          $('chatOutput').textContent = payload.text;
+        } else if (ev === 'done') {
+          $('chatStatus').textContent = payload.ok ? `Done (${payload.backend || 'default'})` : `Error (${payload.backend || 'default'})`;
+          $('chatOutput').textContent = payload.reply || payload.error || '(empty reply)';
+        }
+      }
+    }
+  } catch (e) {
+    $('chatStatus').textContent = 'Failed';
+    $('chatOutput').textContent = e.message;
+  } finally {
+    $('sendBtn').disabled = false;
+  }
+}
+
+async function refreshAll() {
+  await loadHealth();
+  await loadBackends();
+}
+
+refreshAll();
+</script>
+</body>
+</html>
