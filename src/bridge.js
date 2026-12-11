@@ -173,6 +173,47 @@ function parseAgyJsonOutput(rawOutput) {
 const jobs = new Map();
 const jobStreamListeners = new Map(); // jobId -> Set<{ res, heartbeat }>
 const activeAdapterChildren = new Set();
+const activeJobCancellers = new Map(); // jobId -> () => void
+
+function cancelJobById(id) {
+  const job = jobs.get(id) || loadJob(id);
+  if (!job) return { found: false };
+  if (job.status === 'done' || job.status === 'error' || job.status === 'cancelled') {
+    return { found: true, status: job.status, alreadyFinished: true };
+  }
+  const qIdx = browserQueue.findIndex((e) => e && e.job && e.job.id === id);
+  if (qIdx !== -1) {
+    const [entry] = browserQueue.splice(qIdx, 1);
+    entry.job.cancelled = true;
+    entry.job.status = 'cancelled';
+    entry.job.error = 'Cancelled by user';
+    entry.job.finishedAt = new Date().toISOString();
+    saveJob(entry.job);
+    emitJobStreamEvent(entry.job.id, 'done', {
+      ok: false,
+      jobId: entry.job.id,
+      backend: entry.job.backend || 'agy',
+      status: 'cancelled',
+      reply: '',
+      error: 'Cancelled by user'
+    });
+    closeJobStreamListeners(entry.job.id);
+    if (entry.resolveDone) entry.resolveDone(entry.job);
+    return { found: true, status: 'cancelled' };
+  }
+  const fn = activeJobCancellers.get(id);
+  if (fn) {
+    activeJobCancellers.delete(id);
+    try { fn(); } catch (_) {}
+    return { found: true, status: 'cancelled' };
+  }
+  job.cancelled = true;
+  job.status = 'cancelled';
+  job.error = 'Cancelled by user';
+  job.finishedAt = new Date().toISOString();
+  saveJob(job);
+  return { found: true, status: 'cancelled' };
+}
 
 function safeTokenEqual(a, b) {
   const bufA = Buffer.from(String(a || ''), 'utf8');
@@ -1011,12 +1052,19 @@ function executeWarmChatEntry(entry, onReleased) {
       });
       closeJobStreamListeners(job.id);
 
+      activeJobCancellers.delete(job.id);
       if (onReleased) onReleased();
       resolveDone(true);
     }
   };
 
   worker.currentTurn = turn;
+  activeJobCancellers.set(job.id, () => {
+    if (turn.settled) return;
+    job.cancelled = true;
+    turn.finish('cancelled', null, false, 'Cancelled by user');
+    destroyWarmWorker(channel, 'cancelled');
+  });
 
   turn.timeoutTimer = setTimeout(() => {
     if (turn.settled) return;
@@ -1052,7 +1100,14 @@ function executeAdapterEntry(entry, onComplete) {
     onSpawn: (child) => {
       spawnedChild = child;
       activeAdapterChildren.add(child);
-      child.on('close', () => activeAdapterChildren.delete(child));
+      activeJobCancellers.set(job.id, () => {
+        job.cancelled = true;
+        adapters.killChildTree(child);
+      });
+      child.on('close', () => {
+        activeAdapterChildren.delete(child);
+        activeJobCancellers.delete(job.id);
+      });
     },
     prompt: job.prompt,
     conversationId: job.conversationId || undefined,
@@ -1081,6 +1136,18 @@ function executeAdapterEntry(entry, onComplete) {
       });
     }
   }).then((res) => {
+    activeJobCancellers.delete(job.id);
+    if (job.cancelled) {
+      job.status = 'cancelled';
+      job.error = 'Cancelled by user';
+      job.finishedAt = new Date().toISOString();
+      saveJob(job);
+      emitJobStreamEvent(job.id, 'done', { ok: false, jobId: job.id, backend: job.backend, status: 'cancelled', reply: '', error: 'Cancelled by user' });
+      closeJobStreamListeners(job.id);
+      if (resolveDone) resolveDone(job);
+      if (onComplete) onComplete();
+      return;
+    }
     job.status = 'done';
     job.exitCode = res.exitCode ?? 0;
     job.reply = res.reply || '';
@@ -1119,9 +1186,10 @@ function executeAdapterEntry(entry, onComplete) {
     if (resolveDone) resolveDone(job);
     if (onComplete) onComplete();
   }).catch((err) => {
-    job.status = 'error';
+    activeJobCancellers.delete(job.id);
+    job.status = job.cancelled ? 'cancelled' : 'error';
     job.timedOut = Boolean(err && err.timedOut);
-    job.error = String((err && err.message) || err);
+    job.error = job.cancelled ? 'Cancelled by user' : String((err && err.message) || err);
     job.steps = (err && err.steps) || job.steps || [];
     job.durationSec = (err && err.durationSec) || null;
     job.reply = formatFallbackErrorReply(job);
@@ -1330,7 +1398,7 @@ async function handleRequest(req, res) {
     res.writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-cache',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
     });
     return res.end(fs.readFileSync(UI_HTML_PATH, 'utf8'));
   }
@@ -1339,7 +1407,7 @@ async function handleRequest(req, res) {
     const cdpOk = await checkChromeCdp();
     return json(res, 200, {
       ok: true,
-      version: '0.2.3',
+      version: '0.2.4',
       node: NODE_NAME,
       defaultBackend: DEFAULT_BACKEND,
       ui: '/ui',
@@ -1674,23 +1742,39 @@ async function handleRequest(req, res) {
   }
 
   if (req.method === 'GET' && url.pathname === '/jobs') {
-    const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 20) || 20, 1), 100);
-    const list = listRecentJobs(limit).map(({ id, backend, status, model, effort, prompt, reply, error, startedAt, finishedAt, durationSec, task_key, timedOut }) => ({
+    const full = url.searchParams.get('full') === '1';
+    const maxLimit = full ? 30 : 100;
+    const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 20) || 20, 1), maxLimit);
+    const filterCh = (url.searchParams.get('channel') || '').trim().slice(0, 64);
+    let rawList = listRecentJobs(filterCh ? 200 : limit);
+    if (filterCh) {
+      rawList = rawList.filter((j) => (j.chatChannel || (j.isChat ? 'web-ui' : '')) === filterCh).slice(0, limit);
+    }
+    const list = rawList.map(({ id, backend, chatChannel, status, model, effort, prompt, reply, error, startedAt, finishedAt, durationSec, task_key, timedOut }) => ({
+      ...(chatChannel ? { chatChannel: String(chatChannel).slice(0, 64) } : {}),
       id,
       backend: backend || 'agy',
       status,
       model,
       effort,
-      prompt: String(prompt || '').slice(0, 160),
-      ...(reply ? { reply: String(reply).slice(0, 400) } : {}),
-      ...(error ? { error: String(error).slice(0, 300) } : {}),
+      prompt: String(prompt || '').slice(0, full ? 4000 : 160),
+      ...(reply ? { reply: String(reply).slice(0, full ? 16000 : 400) } : {}),
+      ...(error ? { error: String(error).slice(0, full ? 2000 : 300) } : {}),
       startedAt,
       finishedAt,
       ...(durationSec != null ? { durationSec } : {}),
       ...(task_key ? { task_key } : {}),
       ...(timedOut ? { timedOut } : {})
     }));
+    res.setHeader('Cache-Control', 'no-store');
     return json(res, 200, { jobs: list });
+  }
+
+  if (req.method === 'POST' && url.pathname.startsWith('/jobs/') && url.pathname.endsWith('/cancel')) {
+    const id = url.pathname.slice('/jobs/'.length, -'/cancel'.length);
+    const result = cancelJobById(id);
+    if (!result.found) return json(res, 404, { error: 'Job not found' });
+    return json(res, 200, { ok: true, id, ...result });
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/jobs/') && url.pathname.endsWith('/stream')) {

@@ -160,6 +160,7 @@
     display: inline-flex; align-items: center; gap: 5px;
     font-size: 11.5px; font-weight: 500; padding: 2px 9px; border-radius: 999px;
     border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2);
+    white-space: nowrap; flex-shrink: 0;
   }
   .pill.ok { color: var(--ok); background: var(--ok-soft); border-color: rgba(16,185,129,0.25); }
   .pill.warn { color: var(--amber); background: var(--amber-soft); border-color: var(--amber-border); }
@@ -276,12 +277,101 @@
     transition: border-color .15s ease, box-shadow .15s ease;
   }
   .composer:focus-within { border-color: var(--border-hover); box-shadow: 0 0 0 1px rgba(59,130,246,0.28), var(--shadow); }
-  .attach-list { display: flex; flex-wrap: wrap; gap: 6px; }
-  .attach-chip {
-    display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px;
-    padding: 3px 8px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+  .composer.drag-over { border-color: var(--accent); background: var(--accent-soft); }
+  .attach-list { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 4px; }
+  .attach-card {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 5px 8px; border-radius: 10px; max-width: 220px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    position: relative; transition: border-color .15s ease; cursor: pointer;
   }
-  .attach-chip button { padding: 0 2px; border: none; background: transparent; color: var(--text-3); font-size: 13px; }
+  .attach-card:hover { border-color: var(--border-hover); }
+  .attach-thumb {
+    width: 34px; height: 34px; border-radius: 6px; object-fit: cover;
+    flex-shrink: 0; border: 1px solid var(--border); background: var(--code-bg);
+  }
+  .attach-badge {
+    width: 34px; height: 34px; border-radius: 7px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.02em;
+  }
+  .attach-badge.cat-doc { background: rgba(239,68,68,0.14); color: #f87171; border: 1px solid rgba(239,68,68,0.28); }
+  .attach-badge.cat-sheet { background: rgba(16,185,129,0.14); color: #34d399; border: 1px solid rgba(16,185,129,0.28); }
+  .attach-badge.cat-code { background: rgba(56,189,248,0.14); color: #38bdf8; border: 1px solid rgba(56,189,248,0.28); }
+  .attach-badge.cat-media { background: rgba(168,85,247,0.15); color: #c084fc; border: 1px solid rgba(168,85,247,0.3); }
+  .attach-badge.cat-file { background: var(--surface); color: var(--text-2); border: 1px solid var(--border); }
+  .attach-info { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .attach-name { font-size: 12px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .attach-meta { font-size: 10.5px; color: var(--text-3); }
+  .attach-rm {
+    padding: 0 3px; border: none; background: transparent; color: var(--text-3);
+    font-size: 14px; line-height: 1; margin-left: 2px;
+  }
+  .attach-rm:hover { color: var(--err); background: transparent; }
+  .attach-menu-wrap { position: relative; display: inline-flex; }
+  .attach-menu {
+    position: absolute; bottom: 38px; left: 0; min-width: 176px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 11px; padding: 5px; box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+    display: flex; flex-direction: column; gap: 2px; z-index: 30;
+  }
+  .attach-menu-item {
+    display: flex; align-items: center; gap: 9px; padding: 7px 10px;
+    border-radius: 7px; font-size: 12.5px; color: var(--text-2);
+    background: transparent; border: none; width: 100%; justify-content: flex-start;
+  }
+  .attach-menu-item:hover { background: var(--surface-2); color: var(--text); }
+  .attach-menu-dot { width: 8px; height: 8px; border-radius: 3px; flex-shrink: 0; }
+
+  /* Bubble Attachments & Realtime Preview Lightbox */
+  .bubble-attaches { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 7px; }
+  .bubble-attach-img {
+    display: flex; flex-direction: column; gap: 3px; cursor: pointer;
+    border-radius: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(0,0,0,0.22); max-width: 180px; transition: transform .15s ease, border-color .15s ease;
+  }
+  .bubble-attach-img:hover { transform: translateY(-1px); border-color: rgba(255,255,255,0.45); }
+  .bubble-attach-img img { width: 100%; max-height: 120px; object-fit: cover; display: block; }
+  .bubble-attach-img span { font-size: 10.5px; padding: 3px 7px; color: rgba(255,255,255,0.85); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bubble-attach-chip {
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+    font-size: 11.5px; padding: 4px 9px; border-radius: 7px;
+    background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.18);
+    color: var(--user-text); transition: background .15s ease;
+  }
+  .bubble-attach-chip:hover { background: rgba(255,255,255,0.24); }
+  .preview-overlay {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(0, 0, 0, 0.76); backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .preview-modal {
+    width: min(880px, 94vw); max-height: 88vh;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .preview-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface-2);
+  }
+  .preview-title-wrap { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .preview-title { font-size: 13.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preview-sub { font-size: 11.5px; color: var(--text-3); }
+  .preview-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .preview-body {
+    flex: 1; overflow: auto; padding: 18px;
+    display: flex; align-items: center; justify-content: center; min-height: 200px;
+  }
+  .preview-img { max-width: 100%; max-height: 70vh; border-radius: 8px; object-fit: contain; box-shadow: 0 8px 28px rgba(0,0,0,0.35); }
+  .preview-text {
+    width: 100%; max-height: 68vh; overflow: auto; margin: 0; padding: 14px 16px;
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.6;
+    color: var(--text); white-space: pre-wrap; word-break: break-word; align-self: stretch;
+  }
+  .preview-media { max-width: 100%; max-height: 66vh; border-radius: 10px; outline: none; }
+  .preview-fallback { text-align: center; color: var(--text-2); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px; }
   .composer textarea {
     width: 100%; min-height: 44px; max-height: 180px; resize: none;
     border: none; background: transparent; padding: 2px 4px; font-size: 13.5px; line-height: 1.5;
@@ -332,6 +422,30 @@
   .send-circle:hover { background: var(--accent-hover); transform: translateY(-1px); }
   .send-circle:disabled { opacity: 0.4; transform: none; cursor: not-allowed; }
   .send-circle svg { width: 15px; height: 15px; }
+  .send-circle.stop-mode { background: var(--err); box-shadow: 0 2px 8px rgba(239,68,68,0.35); }
+  .send-circle.stop-mode:hover { background: #dc2626; }
+  .ch-tabs { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .ch-tab {
+    font-size: 11.5px; padding: 3px 9px; border-radius: 7px; cursor: pointer;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+    user-select: none; transition: all .15s ease;
+  }
+  .ch-tab:hover { color: var(--text); border-color: var(--border-hover); }
+  .ch-tab.active { background: var(--accent-soft); color: #60a5fa; border-color: rgba(59,130,246,0.35); font-weight: 500; }
+  .slash-menu {
+    position: absolute; bottom: calc(100% + 6px); left: 0; right: 0; max-width: 340px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 11px; padding: 5px; box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+    display: flex; flex-direction: column; gap: 2px; z-index: 35;
+  }
+  .slash-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 10px; border-radius: 7px; font-size: 12.5px; color: var(--text);
+    background: transparent; border: none; width: 100%; text-align: left;
+  }
+  .slash-item:hover { background: var(--surface-2); }
+  .slash-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: #60a5fa; }
+  .slash-desc { font-size: 11.5px; color: var(--text-3); }
 
   /* Lists (Jobs / Outbox / Memory) */
   .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -391,7 +505,7 @@
       <path d="M4 22V6l10 9 10-9v16h-3.8V12.5L14 18.2 7.8 12.5V22H4z" fill="url(#mg)"/>
     </svg>
     <span class="brand-title">Muse Bridge</span>
-    <span id="verPill" class="ver-pill">v0.2.3</span>
+    <span id="verPill" class="ver-pill">v0.2.2</span>
   </div>
 
   <nav>
@@ -451,9 +565,10 @@
 
       <div class="chat-panel">
         <div class="chat-head">
-          <div class="chat-head-left">
+          <div class="chat-head-left" style="flex-wrap:wrap;">
             <span id="chatDot" class="dot ok"></span>
             <span data-i18n="live_chat">实时对话（SSE）</span>
+            <div id="channelTabs" class="ch-tabs"></div>
             <span id="chatStatePill" class="pill hidden"></span>
           </div>
           <button class="new-chat-btn" onclick="resetChat()" data-i18n="new_chat">+ 新对话</button>
@@ -466,20 +581,37 @@
           </div>
         </div>
 
-        <div class="composer-area">
-          <div class="composer">
+        <div class="composer-area" style="position:relative;">
+          <div id="slashMenu" class="slash-menu hidden"></div>
+          <div class="composer" id="composerBox" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
             <div id="attachList" class="attach-list hidden"></div>
-            <textarea id="chatPrompt" data-i18n-placeholder="chat_placeholder" placeholder="输入指令或问题...（Enter 发送，Shift+Enter 换行）" onkeydown="handleComposerKey(event)"></textarea>
+            <textarea id="chatPrompt" data-i18n-placeholder="chat_placeholder" placeholder="输入指令或问题...（输入 / 呼出快捷命令，支持拖拽或 Ctrl+V 粘图）" oninput="handleComposerInput()" onkeydown="handleComposerKey(event)" onpaste="handlePaste(event)"></textarea>
             <div class="composer-bar">
               <div class="composer-left">
                 <input type="file" id="filePicker" class="hidden" multiple onchange="handleFileUpload(event)" />
-                <button class="pill-btn" style="padding:0 8px;" onclick="$('filePicker').click()" title="Upload attachment">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-                </button>
+                <div class="attach-menu-wrap" id="attachMenuWrap">
+                  <button class="pill-btn" style="padding:0 8px;" onclick="toggleAttachMenu(event)" title="Upload attachment">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                  </button>
+                  <div id="attachMenu" class="attach-menu hidden">
+                    <button class="attach-menu-item" onclick="pickFiles('image/*')">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                      <span data-i18n="pick_image">上传图片</span>
+                    </button>
+                    <button class="attach-menu-item" onclick="pickFiles('')">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                      <span data-i18n="pick_file">上传文件</span>
+                    </button>
+                    <button class="attach-menu-item" onclick="pickFiles('audio/*,video/*')">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                      <span data-i18n="pick_media">上传音视频</span>
+                    </button>
+                  </div>
+                </div>
 
                 <label class="pill-btn" title="Backend">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-                  <select id="chatBackend">
+                  <select id="chatBackend" onchange="localStorage.setItem('mab_backend', this.value)">
                     <option value="" data-i18n="opt_default">默认后端</option>
                     <option value="agy">Antigravity</option>
                     <option value="codex">Codex</option>
@@ -498,14 +630,14 @@
 
                 <label class="channel-pill" title="Channel">
                   <span>#</span>
-                  <input id="chatChannel" value="web-ui" />
+                  <input id="chatChannel" value="web-ui" onchange="switchChannel(this.value)" />
                 </label>
               </div>
 
               <div class="composer-right">
                 <span class="enter-hint" data-i18n="enter_send">Enter 发送</span>
-                <button id="sendBtn" class="send-circle" onclick="sendChat()" title="Send">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                <button id="sendBtn" class="send-circle" onclick="handleSendOrStop()" title="Send">
+                  <svg id="sendIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
                 </button>
               </div>
             </div>
@@ -560,6 +692,24 @@
   </div>
 </div>
 
+<!-- Realtime Attachment Preview Modal -->
+<div id="previewOverlay" class="preview-overlay hidden" onclick="if(event.target===this)closePreview()">
+  <div class="preview-modal">
+    <div class="preview-head">
+      <div class="preview-title-wrap">
+        <div id="previewTitle" class="preview-title"></div>
+        <div id="previewSub" class="preview-sub"></div>
+      </div>
+      <div class="preview-actions">
+        <button id="previewCopyBtn" class="hdr-btn hidden" onclick="copyPreviewText()" data-i18n="copy">复制</button>
+        <button id="previewDlBtn" class="hdr-btn" onclick="downloadPreviewFile()" data-i18n="download">下载</button>
+        <button class="hdr-btn" onclick="closePreview()" title="Esc">✕</button>
+      </div>
+    </div>
+    <div id="previewBody" class="preview-body"></div>
+  </div>
+</div>
+
 <script>
 const I18N = {
   zh: {
@@ -568,7 +718,7 @@ const I18N = {
     live_chat: '实时对话（SSE）', streaming: '思考与执行中...', done: '已完成', interrupted: '流式中断', failed: '执行失败',
     new_chat: '+ 新对话', chat_welcome_title: '开始向 CLI Agent 发送指令',
     chat_welcome_desc: '在下方输入框选择后端与思考档位，支持附件上传与实时 SSE 轨迹。',
-    chat_placeholder: '输入指令或问题...（Enter 发送，Shift+Enter 换行）',
+    chat_placeholder: '输入指令或问题...（Enter 发送，Shift+Enter 换行，支持拖拽或 Ctrl+V 粘图）',
     opt_default: '默认后端', enter_send: 'Enter 发送',
     installed: '已安装', not_found: '未安装', not_configured: '未检测到本地可执行文件',
     enter_token_hint: '请在右上角输入 X-Token 并点击「连接」，以加载后端状态、任务记录与共享记忆。',
@@ -579,7 +729,11 @@ const I18N = {
     obs_unit: '条记录', show_all: '展开全部', reset_done: '已开启新对话，直接发消息即可。', uploading: '上传中...',
     add_mem_btn: '+ 新增记忆', distill_btn: '✦ 立即蒸馏', distilling: '蒸馏中...',
     add_mem_placeholder: '输入一条简短的长期记忆（如：2026-12-12：...）', save: '保存', cancel: '取消',
-    mem_saved: '已写入共享记忆', distill_done: '蒸馏完成', distill_skipped: '无需蒸馏（暂无新对话）'
+    mem_saved: '已写入共享记忆', distill_done: '蒸馏完成', distill_skipped: '无需蒸馏（暂无新对话）',
+    pick_image: '上传图片', pick_file: '上传文件', pick_media: '上传音视频',
+    stopped: '已停止', stop_tip: '停止生成', new_ch_prompt: '输入新频道名称（如 coding / ops）：',
+    slash_new: '开启新对话', slash_status: '查看节点与后端状态', slash_distill: '立即蒸馏共享记忆', slash_review: '插入只读代码审查模板',
+    download: '下载', preview_loading: '正在加载预览...', preview_unsupported: '该文件格式暂不支持网页直览，可点击下方按钮下载查看。'
   },
   en: {
     workspace: 'Workspace', nav_overview: 'Overview & Chat', nav_jobs: 'Jobs', nav_outbox: 'Outbox', nav_memory: 'Memory Graph',
@@ -587,7 +741,7 @@ const I18N = {
     live_chat: 'Live Chat (SSE)', streaming: 'Streaming...', done: 'Completed', interrupted: 'Interrupted', failed: 'Failed',
     new_chat: '+ New Chat', chat_welcome_title: 'Send a prompt to your CLI Agent',
     chat_welcome_desc: 'Pick a backend and reasoning effort below with attachment upload & live SSE traces.',
-    chat_placeholder: 'Ask anything... (Enter to send, Shift+Enter for newline)',
+    chat_placeholder: 'Ask anything... (Enter to send, drop files or Ctrl+V screenshot)',
     opt_default: 'Default', enter_send: 'Enter to send',
     installed: 'Installed', not_found: 'Not Installed', not_configured: 'CLI binary not detected in PATH',
     enter_token_hint: 'Enter X-Token in the top right and click Connect to load backends, jobs, and shared memory.',
@@ -598,7 +752,11 @@ const I18N = {
     obs_unit: 'items', show_all: 'Show all', reset_done: 'Started a fresh conversation.', uploading: 'Uploading...',
     add_mem_btn: '+ Add Memory', distill_btn: '✦ Distill Now', distilling: 'Distilling...',
     add_mem_placeholder: 'Enter a concise durable memory note...', save: 'Save', cancel: 'Cancel',
-    mem_saved: 'Saved to shared memory', distill_done: 'Distillation complete', distill_skipped: 'Skipped (no new turns)'
+    mem_saved: 'Saved to shared memory', distill_done: 'Distillation complete', distill_skipped: 'Skipped (no new turns)',
+    pick_image: 'Upload Image', pick_file: 'Upload File', pick_media: 'Upload Audio / Video',
+    stopped: 'Stopped', stop_tip: 'Stop generating', new_ch_prompt: 'New channel name (e.g. coding / ops):',
+    slash_new: 'Start a fresh conversation', slash_status: 'Show node & backend status', slash_distill: 'Distill shared memory now', slash_review: 'Insert read-only code review prompt',
+    download: 'Download', preview_loading: 'Loading preview...', preview_unsupported: 'Inline preview is not supported for this file type. Download to view.'
   }
 };
 
@@ -611,7 +769,22 @@ let jobFilter = 'all';
 let cachedJobs = [];
 let cachedMemory = [];
 let selectedEntity = '';
-let uploadedFiles = []; // { name, path }
+let uploadedFiles = []; // { name, path, url, ... }
+const sentFilesMap = new Map();
+let activePreviewItem = null;
+let activePreviewBlobUrl = null;
+let activePreviewText = '';
+let previewSeq = 0;
+let historySeq = 0;
+let activeAbortController = null;
+let activeJobId = null;
+let activeChatChannel = null;
+const cleanCh = (c) => String(c || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+let channels = (JSON.parse(localStorage.getItem('mab_channels') || 'null') || ['web-ui', 'coding', 'ops']).map(cleanCh).filter(Boolean);
+if (!channels.length) channels = ['web-ui', 'coding', 'ops'];
+channels = Array.from(new Set(channels));
+let currentChannel = cleanCh(localStorage.getItem('mab_current_channel')) || 'web-ui';
+if (!channels.includes(currentChannel)) channels.unshift(currentChannel);
 
 function t(k) { return (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k; }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -633,6 +806,7 @@ function applyTheme() {
 
 function syncEffortStyle() {
   const val = $('chatEffort').value;
+  localStorage.setItem('mab_effort', val);
   const pill = $('effortPill');
   pill.classList.remove('effort-high', 'effort-medium');
   if (val === 'high') pill.classList.add('effort-high');
@@ -799,33 +973,126 @@ function copyText(btn, text) {
   }).catch(() => {});
 }
 
-/* File upload via POST /upload */
-async function handleFileUpload(e) {
-  const files = Array.from(e.target.files || []);
-  e.target.value = '';
-  if (!files.length) return;
+/* File classification, drag-drop, paste & upload via POST /upload */
+function classifyFile(name) {
+  const ext = (String(name || '').split('.').pop() || '').toLowerCase();
+  if (['png','jpg','jpeg','webp','gif','bmp','svg'].includes(ext)) return { cat: 'image', badge: 'IMG', label: lang === 'zh' ? '图片' : 'Image' };
+  if (['xlsx','xls','csv'].includes(ext)) return { cat: 'sheet', badge: ext.toUpperCase().slice(0,4), label: lang === 'zh' ? '表格' : 'Sheet' };
+  if (['pdf','doc','docx','md','txt','rtf'].includes(ext)) return { cat: 'doc', badge: ext.toUpperCase().slice(0,4), label: lang === 'zh' ? '文档' : 'Doc' };
+  if (['js','ts','jsx','tsx','py','go','rs','java','c','cpp','sh','json','yaml','yml','toml','html','css','sql','log'].includes(ext)) return { cat: 'code', badge: 'CODE', label: lang === 'zh' ? '代码/日志' : 'Code' };
+  if (['mp3','wav','m4a','ogg','flac','mp4','mov','webm','mkv'].includes(ext)) return { cat: 'media', badge: 'MEDIA', label: lang === 'zh' ? '音视频' : 'Media' };
+  return { cat: 'file', badge: 'FILE', label: lang === 'zh' ? '文件' : 'File' };
+}
+
+function formatSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+async function uploadFileList(files) {
+  if (!files || !files.length) return;
   if (!token) { toggleAuthBox(); return; }
 
   for (const file of files) {
+    const info = classifyFile(file.name);
+    const entry = { name: file.name, size: file.size, cat: info.cat, badge: info.badge, label: info.label, path: null, url: null, mimeType: file.type || '', thumb: null, fileObj: file, uploading: true };
+    uploadedFiles.push(entry);
+    renderAttachments();
     try {
-      const b64 = await new Promise((resolve, reject) => {
+      const dataUrl = await new Promise((resolve, reject) => {
         const r = new FileReader();
-        r.onload = () => resolve(String(r.result || '').split(',')[1] || '');
+        r.onload = () => resolve(String(r.result || ''));
         r.onerror = reject;
         r.readAsDataURL(file);
       });
+      if (info.cat === 'image') entry.thumb = dataUrl;
+      const b64 = dataUrl.split(',')[1] || '';
       const res = await api('/upload', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename: file.name, content_base64: b64 })
+        body: JSON.stringify({ filename: file.name, mimeType: file.type || 'application/octet-stream', dataBase64: b64 })
       });
       if (res && res.path) {
-        uploadedFiles.push({ name: file.name, path: res.path });
+        entry.path = res.path;
+        entry.url = res.url || null;
+        entry.uploading = false;
         renderAttachments();
+      } else {
+        throw new Error('Upload failed');
       }
     } catch (err) {
+      const idx = uploadedFiles.indexOf(entry);
+      if (idx !== -1) uploadedFiles.splice(idx, 1);
+      renderAttachments();
       alert(err.message);
     }
+  }
+}
+
+function toggleAttachMenu(e) {
+  e.stopPropagation();
+  $('attachMenu').classList.toggle('hidden');
+}
+
+function pickFiles(accept) {
+  $('attachMenu').classList.add('hidden');
+  const picker = $('filePicker');
+  if (accept) picker.setAttribute('accept', accept);
+  else picker.removeAttribute('accept');
+  picker.click();
+}
+
+document.addEventListener('click', (e) => {
+  const wrap = $('attachMenuWrap');
+  if (wrap && !wrap.contains(e.target)) {
+    $('attachMenu').classList.add('hidden');
+  }
+});
+
+function handleFileUpload(e) {
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  uploadFileList(files);
+}
+
+function handleDragOver(e) {
+  e.preventDefault();
+  $('composerBox').classList.add('drag-over');
+}
+
+function handleDragLeave(e) {
+  e.preventDefault();
+  $('composerBox').classList.remove('drag-over');
+}
+
+function handleDrop(e) {
+  e.preventDefault();
+  $('composerBox').classList.remove('drag-over');
+  const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+  uploadFileList(files);
+}
+
+function handlePaste(e) {
+  const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+  const files = [];
+  for (const item of items) {
+    if (item.kind === 'file') {
+      const f = item.getAsFile();
+      if (f) {
+        if (!f.name || f.name === 'image.png') {
+          const ts = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+          files.push(new File([f], `screenshot-${ts}.png`, { type: f.type || 'image/png' }));
+        } else {
+          files.push(f);
+        }
+      }
+    }
+  }
+  if (files.length) {
+    e.preventDefault();
+    uploadFileList(files);
   }
 }
 
@@ -834,10 +1101,14 @@ function renderAttachments() {
   if (!uploadedFiles.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
   box.classList.remove('hidden');
   box.innerHTML = uploadedFiles.map((f, i) => `
-    <span class="attach-chip">
-      <span>📎 ${esc(f.name)}</span>
-      <button onclick="removeAttachment(${i})">×</button>
-    </span>
+    <div class="attach-card" title="${esc(f.name)}" onclick="previewPendingAttachment(${i})">
+      ${f.thumb ? `<img class="attach-thumb" src="${f.thumb}" alt="" />` : `<div class="attach-badge cat-${esc(f.cat)}">${esc(f.badge)}</div>`}
+      <div class="attach-info">
+        <span class="attach-name">${esc(f.name)}</span>
+        <span class="attach-meta">${f.uploading ? esc(t('uploading')) : `${esc(f.label)} · ${esc(formatSize(f.size))}`}</span>
+      </div>
+      <button class="attach-rm" onclick="event.stopPropagation();removeAttachment(${i})" title="Remove">×</button>
+    </div>
   `).join('');
 }
 
@@ -846,10 +1117,317 @@ function removeAttachment(idx) {
   renderAttachments();
 }
 
+function isTextPreviewable(name, mime) {
+  const ext = (String(name || '').split('.').pop() || '').toLowerCase();
+  if ((mime || '').startsWith('text/')) return true;
+  return ['txt','md','markdown','json','js','ts','jsx','tsx','py','go','rs','java','c','cpp','h','sh','bash','zsh','yaml','yml','toml','html','htm','css','scss','sql','log','csv','xml','ini','conf','env','dockerfile'].includes(ext);
+}
+
+function previewPendingAttachment(idx) {
+  const item = uploadedFiles[idx];
+  if (item) openFilePreview(item);
+}
+
+function previewSentAttachment(fid) {
+  const item = sentFilesMap.get(fid);
+  if (item) openFilePreview(item);
+}
+
+async function fetchAttachmentBlob(item) {
+  if (item.fileObj) return item.fileObj;
+  if (!item.url) throw new Error('No file URL');
+  const headers = token ? { 'X-Token': token } : {};
+  const resp = await fetch(item.url, { headers });
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  return resp.blob();
+}
+
+async function openFilePreview(item) {
+  closePreview();
+  const seq = ++previewSeq;
+  activePreviewItem = item;
+  activePreviewText = '';
+  $('previewTitle').textContent = item.name || 'File';
+  $('previewSub').textContent = `${item.label || item.badge || 'File'} · ${formatSize(item.size)}`;
+  $('previewCopyBtn').classList.add('hidden');
+  $('previewBody').innerHTML = `<div style="color:var(--text-3);font-size:13px;">${esc(t('preview_loading'))}</div>`;
+  $('previewOverlay').classList.remove('hidden');
+
+  try {
+    if (item.cat === 'image') {
+      let src = item.thumb;
+      if (!src) {
+        const blob = await fetchAttachmentBlob(item);
+        if (seq !== previewSeq) return;
+        activePreviewBlobUrl = URL.createObjectURL(blob);
+        src = activePreviewBlobUrl;
+      }
+      if (seq !== previewSeq) return;
+      const img = document.createElement('img');
+      img.className = 'preview-img';
+      img.src = src;
+      img.alt = item.name || '';
+      $('previewBody').innerHTML = '';
+      $('previewBody').appendChild(img);
+    } else if (isTextPreviewable(item.name, item.mimeType)) {
+      const blob = await fetchAttachmentBlob(item);
+      if (seq !== previewSeq) return;
+      const maxBytes = 200000;
+      const truncated = blob.size > maxBytes;
+      const rawText = await blob.slice(0, maxBytes).text();
+      if (seq !== previewSeq) return;
+      activePreviewText = truncated ? rawText + '\n\n... [truncated]' : rawText;
+      const pre = document.createElement('pre');
+      pre.className = 'preview-text';
+      pre.textContent = activePreviewText;
+      $('previewBody').innerHTML = '';
+      $('previewBody').appendChild(pre);
+      $('previewCopyBtn').classList.remove('hidden');
+    } else if (item.cat === 'media') {
+      const blob = await fetchAttachmentBlob(item);
+      if (seq !== previewSeq) return;
+      activePreviewBlobUrl = URL.createObjectURL(blob);
+      const ext = (String(item.name || '').split('.').pop() || '').toLowerCase();
+      const isAudio = (item.mimeType || '').startsWith('audio/') || ['mp3','wav','m4a','ogg','flac'].includes(ext);
+      const media = document.createElement(isAudio ? 'audio' : 'video');
+      media.className = 'preview-media';
+      media.controls = true;
+      media.src = activePreviewBlobUrl;
+      $('previewBody').innerHTML = '';
+      $('previewBody').appendChild(media);
+    } else {
+      if (seq !== previewSeq) return;
+      $('previewBody').innerHTML = `
+        <div class="preview-fallback">
+          <div class="attach-badge cat-${esc(item.cat || 'file')}" style="width:52px;height:52px;font-size:13px;">${esc(item.badge || 'FILE')}</div>
+          <div style="font-size:13px;">${esc(t('preview_unsupported'))}</div>
+          <button class="primary" onclick="downloadPreviewFile()">${esc(t('download'))}</button>
+        </div>
+      `;
+    }
+  } catch (err) {
+    if (seq !== previewSeq) return;
+    $('previewBody').innerHTML = `<div class="preview-fallback" style="color:var(--err);">${esc(err.message || String(err))}</div>`;
+  }
+}
+
+function closePreview() {
+  previewSeq++;
+  $('previewOverlay').classList.add('hidden');
+  $('previewBody').innerHTML = '';
+  if (activePreviewBlobUrl) {
+    URL.revokeObjectURL(activePreviewBlobUrl);
+    activePreviewBlobUrl = null;
+  }
+  activePreviewItem = null;
+  activePreviewText = '';
+}
+
+function copyPreviewText() {
+  if (activePreviewText) copyText($('previewCopyBtn'), activePreviewText);
+}
+
+async function downloadPreviewFile() {
+  if (!activePreviewItem) return;
+  try {
+    const blob = await fetchAttachmentBlob(activePreviewItem);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = activePreviewItem.name || 'download';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (err) {
+    alert(err.message || String(err));
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('previewOverlay').classList.contains('hidden')) {
+    closePreview();
+  }
+});
+
+function renderChannelTabs() {
+  const box = $('channelTabs');
+  if (!box) return;
+  box.innerHTML = channels.map(ch =>
+    `<span class="ch-tab ${ch === currentChannel ? 'active' : ''}" onclick="switchChannel('${esc(ch)}')"># ${esc(ch)}</span>`
+  ).join('') + `<span class="ch-tab" onclick="addNewChannel()" title="New channel">+</span>`;
+  $('chatChannel').value = currentChannel;
+}
+
+function addNewChannel() {
+  const name = (prompt(t('new_ch_prompt')) || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!name) return;
+  if (!channels.includes(name)) {
+    channels.push(name);
+    localStorage.setItem('mab_channels', JSON.stringify(channels));
+  }
+  switchChannel(name);
+}
+
+function switchChannel(raw) {
+  const ch = String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'web-ui';
+  currentChannel = ch;
+  if (!channels.includes(ch)) {
+    channels.push(ch);
+    localStorage.setItem('mab_channels', JSON.stringify(channels));
+  }
+  localStorage.setItem('mab_current_channel', ch);
+  if (!activeAbortController) $('chatStatePill').classList.add('hidden');
+  renderChannelTabs();
+  loadChatHistory();
+}
+
+async function loadChatHistory() {
+  if (!token) return;
+  if (activeAbortController && activeChatChannel === currentChannel) return;
+  const targetCh = currentChannel;
+  const seq = ++historySeq;
+  try {
+    const data = await api('/jobs?limit=30&full=1&channel=' + encodeURIComponent(targetCh));
+    if (seq !== historySeq || targetCh !== currentChannel) return;
+    if (activeAbortController && activeChatChannel === targetCh) return;
+    const chJobs = (data.jobs || [])
+      .filter(j => (j.reply || j.error))
+      .slice()
+      .reverse();
+    const container = $('chatMessages');
+    if (!chJobs.length) {
+      container.innerHTML = `<div class="empty-state" id="chatEmpty"><h3>${esc(t('chat_welcome_title'))}</h3><div style="font-size:12.5px;">${esc(t('chat_welcome_desc'))}</div></div>`;
+      return;
+    }
+    container.innerHTML = '';
+    for (const j of chJobs) {
+      const hhmm = (j.startedAt || '').slice(11, 16) || '';
+      const uWrap = document.createElement('div');
+      uWrap.className = 'msg-user';
+      uWrap.innerHTML = `<div class="user-bubble">${esc(j.prompt || '')}<div class="user-time">${esc(hhmm)}</div></div>`;
+      container.appendChild(uWrap);
+
+      const aWrap = document.createElement('div');
+      aWrap.className = 'msg-assistant';
+      const replyText = j.reply || j.error || '';
+      aWrap.appendChild(renderMarkdown(replyText));
+      const foot = document.createElement('div');
+      foot.className = 'reply-foot';
+      const cpBtn = document.createElement('button');
+      cpBtn.className = 'ghost';
+      cpBtn.style.cssText = 'padding:1px 6px;font-size:11.5px;';
+      cpBtn.textContent = t('copy');
+      cpBtn.onclick = () => copyText(cpBtn, replyText);
+      foot.innerHTML = `<span style="color:${j.status==='done'?'var(--ok)':'var(--err)'};">${j.status==='done' ? '✓' : '✕'} ${esc(j.status==='done' ? t('done') : t('failed'))}</span><span>· ${esc(j.backend || 'agy')}</span>${j.durationSec != null ? `<span>· ${j.durationSec}s</span>` : ''}`;
+      foot.appendChild(cpBtn);
+      aWrap.appendChild(foot);
+      container.appendChild(aWrap);
+    }
+    container.scrollTop = container.scrollHeight;
+  } catch {}
+}
+
+/* Slash Command Menu */
+const SLASH_COMMANDS = [
+  { cmd: '/new', descKey: 'slash_new' },
+  { cmd: '/status', descKey: 'slash_status' },
+  { cmd: '/distill', descKey: 'slash_distill' },
+  { cmd: '/review', descKey: 'slash_review' }
+];
+
+function handleComposerInput() {
+  const val = $('chatPrompt').value;
+  const menu = $('slashMenu');
+  if (!val.startsWith('/') || val.includes(' ') || val.includes('\n')) {
+    menu.classList.add('hidden');
+    return;
+  }
+  const q = val.toLowerCase();
+  const matched = SLASH_COMMANDS.filter(c => c.cmd.startsWith(q));
+  if (!matched.length) { menu.classList.add('hidden'); return; }
+  menu.classList.remove('hidden');
+  menu.innerHTML = matched.map(c => `
+    <button class="slash-item" onclick="runSlashCommand('${c.cmd}')">
+      <span class="slash-cmd">${c.cmd}</span>
+      <span class="slash-desc">${esc(t(c.descKey))}</span>
+    </button>
+  `).join('');
+}
+
+async function runSlashCommand(cmd) {
+  $('slashMenu').classList.add('hidden');
+  $('chatPrompt').value = '';
+  if (cmd === '/new') {
+    return resetChat();
+  }
+  if (cmd === '/distill') {
+    switchTab('memory');
+    return triggerDistill();
+  }
+  if (cmd === '/status') {
+    await refreshAll();
+    const empty = $('chatEmpty');
+    if (empty) empty.remove();
+    const h = await fetch('/health').then(r => r.json()).catch(() => ({}));
+    const aWrap = document.createElement('div');
+    aWrap.className = 'msg-assistant';
+    aWrap.appendChild(renderMarkdown(`\`\`\`json\n${JSON.stringify(h, null, 2)}\n\`\`\``));
+    $('chatMessages').appendChild(aWrap);
+    $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
+    return;
+  }
+  if (cmd === '/review') {
+    $('chatPrompt').value = lang === 'zh'
+      ? '请对当前项目做一次只读代码审查，按高/中/低风险列出具体文件、行号与修复建议，先不要修改文件。'
+      : 'Please perform a read-only code review of the current repository and list high/medium/low risk findings with file paths and line numbers without modifying files.';
+    $('chatPrompt').focus();
+  }
+}
+
+function setSendingState(sending) {
+  const btn = $('sendBtn');
+  const icon = $('sendIcon');
+  if (sending) {
+    btn.classList.add('stop-mode');
+    btn.title = t('stop_tip');
+    icon.innerHTML = '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>';
+  } else {
+    btn.classList.remove('stop-mode');
+    btn.title = 'Send';
+    icon.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>';
+  }
+}
+
+function handleSendOrStop() {
+  if (activeAbortController) {
+    if (activeJobId && token) {
+      fetch(`/jobs/${encodeURIComponent(activeJobId)}/cancel`, {
+        method: 'POST',
+        headers: { 'X-Token': token }
+      }).catch(() => {});
+    }
+    activeAbortController.abort();
+    return;
+  }
+  sendChat();
+}
+
 function handleComposerKey(e) {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape') {
+    $('slashMenu').classList.add('hidden');
+    return;
+  }
   if (e.key === 'Enter' && !e.shiftKey) {
+    const val = $('chatPrompt').value.trim().toLowerCase();
+    if (SLASH_COMMANDS.some(c => c.cmd === val)) {
+      e.preventDefault();
+      runSlashCommand(val);
+      return;
+    }
     e.preventDefault();
-    sendChat();
+    if (!activeAbortController) sendChat();
   }
 }
 
@@ -876,26 +1454,51 @@ async function sendChat() {
   const prompt = $('chatPrompt').value.trim();
   if (!prompt && !uploadedFiles.length) return;
   if (!token) { toggleAuthBox(); return; }
+  if (uploadedFiles.some(f => f.uploading)) {
+    alert(t('uploading'));
+    return;
+  }
 
   const backend = $('chatBackend').value;
   const effort = $('chatEffort').value;
   const channel = $('chatChannel').value.trim() || 'web-ui';
-  const filesToSend = uploadedFiles.map(f => f.path);
+  const readyFiles = uploadedFiles.filter(f => f.path);
+  const filesToSend = readyFiles.map(f => f.path);
 
   $('chatPrompt').value = '';
+  $('slashMenu').classList.add('hidden');
   uploadedFiles = [];
   renderAttachments();
 
-  $('sendBtn').disabled = true;
+  activeAbortController = new AbortController();
+  activeJobId = null;
+  activeChatChannel = channel;
+  setSendingState(true);
+  $('chatStatePill').classList.remove('hidden');
   $('chatStatePill').textContent = t('streaming');
   $('chatStatePill').className = 'pill warn';
 
   const empty = $('chatEmpty');
   if (empty) empty.remove();
 
+  const attachBadgeHtml = readyFiles.length
+    ? `<div class="bubble-attaches">${readyFiles.map((f, idx) => {
+        const fid = `f_${Date.now()}_${idx}`;
+        const { fileObj, ...lite } = f;
+        sentFilesMap.set(fid, lite);
+        if (sentFilesMap.size > 30) {
+          const oldest = sentFilesMap.keys().next().value;
+          sentFilesMap.delete(oldest);
+        }
+        if (f.cat === 'image' && f.thumb) {
+          return `<div class="bubble-attach-img" onclick="previewSentAttachment('${fid}')" title="${esc(f.name)}"><img src="${f.thumb}" alt="" /><span>${esc(f.name)}</span></div>`;
+        }
+        return `<span class="bubble-attach-chip" onclick="previewSentAttachment('${fid}')" title="${esc(f.name)}">${esc(f.badge)} · ${esc(f.name)}</span>`;
+      }).join('')}</div>`
+    : '';
   const uWrap = document.createElement('div');
   uWrap.className = 'msg-user';
-  uWrap.innerHTML = `<div class="user-bubble">${esc(prompt || '[附件]')}<div class="user-time">${nowHHMM()}</div></div>`;
+  uWrap.innerHTML = `<div class="user-bubble">${attachBadgeHtml}${esc(prompt || '[附件]')}<div class="user-time">${nowHHMM()}</div></div>`;
   $('chatMessages').appendChild(uWrap);
 
   const aWrap = document.createElement('div');
@@ -925,7 +1528,8 @@ async function sendChat() {
     const resp = await fetch('/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Token': token },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal: activeAbortController.signal
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
 
@@ -948,6 +1552,7 @@ async function sendChat() {
         if (!dataMatch) continue;
         const ev = evMatch ? evMatch[1].trim() : 'message';
         const payload = JSON.parse(dataMatch[1]);
+        if (payload && payload.jobId && !activeJobId) activeJobId = payload.jobId;
         if (ev === 'progress' && payload.step) {
           stepsLog.push(`[${payload.step.label}] ${payload.step.detail}`);
           traceEl.classList.remove('hidden');
@@ -987,11 +1592,20 @@ async function sendChat() {
       $('chatStatePill').className = 'pill warn';
     }
   } catch (e) {
-    replySlot.innerHTML = `<div class="reply-body"><p style="color:var(--err);">${esc(e.message)}</p></div>`;
-    $('chatStatePill').textContent = t('failed');
-    $('chatStatePill').className = 'pill err';
+    if (e && e.name === 'AbortError') {
+      $('chatStatePill').textContent = t('stopped');
+      $('chatStatePill').className = 'pill';
+      footEl.innerHTML = `<span style="color:var(--text-3);">■ ${esc(t('stopped'))}</span>`;
+    } else {
+      replySlot.innerHTML = `<div class="reply-body"><p style="color:var(--err);">${esc(e.message)}</p></div>`;
+      $('chatStatePill').textContent = t('failed');
+      $('chatStatePill').className = 'pill err';
+    }
   } finally {
-    $('sendBtn').disabled = false;
+    activeAbortController = null;
+    activeJobId = null;
+    activeChatChannel = null;
+    setSendingState(false);
   }
 }
 
@@ -1184,12 +1798,18 @@ function expandObs(idx, name) {
 async function refreshAll() {
   await loadHealth();
   await loadBackends();
+  if (currentTab === 'overview') loadChatHistory();
   if (currentTab === 'jobs') loadJobs();
   if (currentTab === 'outbox') loadOutbox();
   if (currentTab === 'memory') loadMemory();
 }
 
 $('tokenInput').value = token;
+const savedBackend = localStorage.getItem('mab_backend');
+if (savedBackend !== null) $('chatBackend').value = savedBackend;
+const savedEffort = localStorage.getItem('mab_effort');
+if (savedEffort && ['low','medium','high'].includes(savedEffort)) $('chatEffort').value = savedEffort;
+renderChannelTabs();
 syncEffortStyle();
 applyTheme();
 applyI18n();
