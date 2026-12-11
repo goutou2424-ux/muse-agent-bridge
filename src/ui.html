@@ -1,119 +1,677 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Muse Agent Bridge Console</title>
+<title>Muse Bridge Console</title>
 <style>
   :root {
-    --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #f1f5f9;
-    --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+    --bg: #0b0b0e;
+    --sidebar: #0e0e12;
+    --surface: #131317;
+    --surface-2: #19191f;
+    --composer: #141419;
+    --border: #23232a;
+    --border-hover: #353540;
+    --text: #f4f4f6;
+    --text-2: #a1a1aa;
+    --text-3: #71717a;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-soft: rgba(59,130,246,0.14);
+    --ok: #10b981;
+    --ok-soft: rgba(16,185,129,0.14);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245,158,11,0.14);
+    --amber-border: rgba(245,158,11,0.34);
+    --err: #ef4444;
+    --err-soft: rgba(239,68,68,0.14);
+    --user-bg: #1c2e4a;
+    --user-border: #28426b;
+    --user-text: #eef4ff;
+    --code-bg: #0e0e12;
+    --code-head: #16161c;
+    --shadow: 0 2px 10px rgba(0,0,0,0.35);
   }
+  [data-theme="light"] {
+    --bg: #f8f9fb;
+    --sidebar: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f3f4f6;
+    --composer: #ffffff;
+    --border: #e5e7eb;
+    --border-hover: #d1d5db;
+    --text: #0f172a;
+    --text-2: #475569;
+    --text-3: #94a3b8;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: rgba(37,99,235,0.1);
+    --ok: #059669;
+    --ok-soft: rgba(5,150,105,0.1);
+    --amber: #d97706;
+    --amber-soft: rgba(217,119,6,0.12);
+    --amber-border: rgba(217,119,6,0.35);
+    --err: #dc2626;
+    --err-soft: rgba(220,38,38,0.1);
+    --user-bg: #2563eb;
+    --user-border: #2563eb;
+    --user-text: #ffffff;
+    --code-bg: #f8fafc;
+    --code-head: #f1f5f9;
+    --shadow: 0 2px 10px rgba(15,23,42,0.06);
+  }
+
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--border); background: #0b1220; position: sticky; top: 0; z-index: 10; }
-  h1 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
-  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #1e293b; border: 1px solid var(--border); color: var(--muted); }
-  .badge.ok { color: #86efac; border-color: #166534; background: #052e16; }
-  .badge.err { color: #fca5a5; border-color: #991b1b; background: #450a0a; }
-  .badge.warn { color: #fde68a; border-color: #92400e; background: #451a03; }
-  .auth { display: flex; gap: 8px; align-items: center; }
-  input, select, textarea, button { font: inherit; color: var(--text); background: #0f172a; border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
-  button { cursor: pointer; background: #1d4ed8; border-color: #2563eb; font-weight: 500; }
-  button:hover { background: #2563eb; }
-  button.secondary { background: #1e293b; border-color: var(--border); }
-  button.secondary:hover { background: #334155; }
-  main { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
-  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-  .tab { background: var(--card); border: 1px solid var(--border); padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
-  .tab.active { background: #1d4ed8; border-color: #3b82f6; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
-  .card h2 { margin: 0 0 10px; font-size: 14px; color: var(--accent); display: flex; justify-content: space-between; align-items: center; }
-  .muted { color: var(--muted); font-size: 12px; }
-  .list { display: flex; flex-direction: column; gap: 8px; max-height: 520px; overflow: auto; }
-  .item { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 13px; }
-  .item-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 4px; flex-wrap: wrap; }
-  pre { margin: 6px 0 0; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #cbd5e1; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13.5px;
+    line-height: 1.55;
+    display: flex;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Sidebar */
+  aside {
+    width: 224px;
+    flex-shrink: 0;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px;
+    gap: 18px;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 2px 6px; }
+  .brand-svg { width: 22px; height: 22px; flex-shrink: 0; }
+  .brand-title { font-weight: 600; font-size: 14px; letter-spacing: -0.01em; }
+  .ver-pill {
+    font-size: 10.5px; color: var(--text-3); background: var(--surface-2);
+    border: 1px solid var(--border); padding: 1px 6px; border-radius: 999px; margin-left: auto;
+  }
+  nav { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  .nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px; border-radius: 8px; cursor: pointer;
+    color: var(--text-2); font-size: 13px; font-weight: 500;
+    border: 1px solid transparent; transition: all .15s ease; user-select: none;
+  }
+  .nav-item:hover { background: var(--surface-2); color: var(--text); }
+  .nav-item.active { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+  .nav-item svg { width: 15px; height: 15px; opacity: 0.85; flex-shrink: 0; }
+  .nav-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); margin-left: auto; opacity: 0.7; }
+  .node-card {
+    padding: 10px 12px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .node-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; }
+  .node-sub { font-size: 11px; color: var(--text-3); padding-left: 15px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex-shrink: 0; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .dot.err { background: var(--err); box-shadow: 0 0 0 3px var(--err-soft); }
+
+  /* Main Shell */
+  .shell { flex: 1; display: flex; flex-direction: column; min-width: 0; height: 100%; }
+  header {
+    height: 60px; flex-shrink: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    padding: 0 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .crumb { font-size: 11px; color: var(--text-3); line-height: 1.2; }
+  .page-title { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  input, select, textarea, button {
+    font: inherit; color: var(--text);
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 8px; outline: none; transition: all .15s ease;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  input, select { padding: 5px 10px; font-size: 12.5px; }
+  button {
+    padding: 5px 11px; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  button:hover { border-color: var(--border-hover); background: var(--surface); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+  button.ghost:hover { background: var(--surface-2); color: var(--text); }
+  .hdr-btn { height: 30px; padding: 0 10px; font-size: 12px; color: var(--text-2); background: var(--surface); border-radius: 7px; }
+  .theme-switch {
+    height: 30px; padding: 2px; border-radius: 7px; background: var(--surface);
+    border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 2px; cursor: pointer;
+  }
+  .theme-opt {
+    width: 24px; height: 24px; border-radius: 5px; display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: var(--text-3);
+  }
+  .theme-opt.active { background: var(--surface-2); color: var(--text); }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11.5px; font-weight: 500; padding: 2px 9px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2);
+  }
+  .pill.ok { color: var(--ok); background: var(--ok-soft); border-color: rgba(16,185,129,0.25); }
+  .pill.warn { color: var(--amber); background: var(--amber-soft); border-color: var(--amber-border); }
+  .pill.err { color: var(--err); background: var(--err-soft); border-color: rgba(239,68,68,0.28); }
+  .pill.accent { color: var(--accent); background: var(--accent-soft); border-color: rgba(59,130,246,0.28); }
+
+  /* Content */
+  .content { flex: 1; overflow: auto; padding: 18px 24px 20px; display: flex; flex-direction: column; gap: 16px; }
   .hidden { display: none !important; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  textarea { width: 100%; min-height: 76px; resize: vertical; }
+
+  /* Backend Cards */
+  .cards-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .b-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+    transition: border-color .15s ease;
+  }
+  .b-card:hover { border-color: var(--border-hover); }
+  .b-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .b-name { font-weight: 600; font-size: 13.5px; }
+  .b-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+  .b-tag {
+    font-size: 11px; color: var(--text-2); background: var(--surface-2);
+    border: 1px solid var(--border); padding: 1px 7px; border-radius: 6px;
+  }
+  .b-foot { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Chat Panel */
+  .chat-panel {
+    flex: 1; min-height: 440px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .chat-head {
+    padding: 12px 18px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .chat-head-left { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 13.5px; }
+  .new-chat-btn {
+    padding: 5px 12px; font-size: 12px; border-radius: 8px;
+    background: var(--accent-soft); color: #60a5fa; border: 1px solid rgba(59,130,246,0.3);
+  }
+  .new-chat-btn:hover { background: rgba(59,130,246,0.22); border-color: rgba(59,130,246,0.5); }
+
+  .chat-messages {
+    flex: 1; overflow-y: auto; padding: 20px 24px;
+    display: flex; flex-direction: column; gap: 22px;
+  }
+  .empty-state {
+    margin: auto; text-align: center; color: var(--text-3); max-width: 400px; padding: 36px 12px;
+  }
+  .empty-state h3 { margin: 0 0 6px; color: var(--text-2); font-size: 15px; font-weight: 600; }
+
+  /* User Bubble (Right) */
+  .msg-user { align-self: flex-end; max-width: 74%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .user-bubble {
+    background: var(--user-bg); border: 1px solid var(--user-border); color: var(--user-text);
+    padding: 10px 15px; border-radius: 12px; border-bottom-right-radius: 4px;
+    font-size: 13.5px; white-space: pre-wrap; word-break: break-word;
+  }
+  .user-time { font-size: 11px; color: rgba(255,255,255,0.55); text-align: right; margin-top: 4px; }
+
+  /* Assistant Clean Canvas Reply (Left, borderless like Cursor/Claude) */
+  .msg-assistant { align-self: flex-start; width: 100%; max-width: 820px; display: flex; flex-direction: column; gap: 10px; }
+  details.trace-bar {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 9px; padding: 7px 12px; font-size: 12px; color: var(--text-2);
+  }
+  details.trace-bar summary {
+    cursor: pointer; user-select: none; list-style: none;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  details.trace-bar summary::-webkit-details-marker { display: none; }
+  .trace-check { color: var(--ok); font-weight: 600; }
+  details.trace-bar pre {
+    margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+    white-space: pre-wrap; color: var(--text-3);
+  }
+  .reply-body { font-size: 13.5px; color: var(--text); line-height: 1.68; word-break: break-word; }
+  .reply-body p { margin: 0 0 10px; white-space: pre-wrap; }
+  .reply-body p:last-child { margin-bottom: 0; }
+  .inline-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    padding: 1px 5px; border-radius: 5px; color: var(--text);
+  }
+  .code-card {
+    margin: 10px 0; border-radius: 10px; overflow: hidden;
+    border: 1px solid var(--border); background: var(--code-bg);
+  }
+  .code-card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 12px; background: var(--code-head); border-bottom: 1px solid var(--border);
+    font-size: 11.5px; color: var(--text-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .code-card pre {
+    margin: 0; padding: 12px 14px; overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.55; color: var(--text);
+  }
+  .reply-foot {
+    display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--text-3);
+  }
+
+  /* Upgraded Floating Single-Layer Rounded Composer */
+  .composer-area { padding: 12px 20px 16px; }
+  .composer {
+    background: var(--composer);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 12px 14px 10px;
+    display: flex; flex-direction: column; gap: 8px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.03), var(--shadow);
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .composer:focus-within { border-color: var(--border-hover); box-shadow: 0 0 0 1px rgba(59,130,246,0.28), var(--shadow); }
+  .attach-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .attach-chip {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px;
+    padding: 3px 8px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2);
+  }
+  .attach-chip button { padding: 0 2px; border: none; background: transparent; color: var(--text-3); font-size: 13px; }
+  .composer textarea {
+    width: 100%; min-height: 44px; max-height: 180px; resize: none;
+    border: none; background: transparent; padding: 2px 4px; font-size: 13.5px; line-height: 1.5;
+  }
+  .composer-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .composer-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .composer-right { display: flex; align-items: center; gap: 10px; }
+
+  .pill-btn {
+    height: 30px; padding: 0 10px; border-radius: 9px;
+    background: var(--surface-2); border: 1px solid transparent;
+    color: var(--text-2); font-size: 12px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+    transition: all .15s ease;
+  }
+  .pill-btn:hover { border-color: var(--border-hover); color: var(--text); }
+  .pill-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+  .pill-btn select {
+    border: none; background: transparent; padding: 0; font-size: 12px;
+    color: inherit; font-weight: 500; cursor: pointer;
+  }
+  .pill-btn select option { background: var(--surface); color: var(--text); }
+  .pill-btn.effort-high {
+    background: var(--amber-soft); border-color: var(--amber-border); color: var(--amber);
+  }
+  .pill-btn.effort-medium {
+    background: var(--accent-soft); border-color: rgba(59,130,246,0.28); color: #60a5fa;
+  }
+  .channel-pill {
+    height: 30px; padding: 0 9px; border-radius: 9px;
+    background: transparent; border: 1px solid transparent;
+    color: var(--text-3); font-size: 12px; display: inline-flex; align-items: center; gap: 2px;
+  }
+  .channel-pill:hover, .channel-pill:focus-within { background: var(--surface-2); border-color: var(--border); color: var(--text-2); }
+  .channel-pill input {
+    border: none; background: transparent; padding: 0; width: 58px;
+    font-size: 12px; color: inherit;
+  }
+  .enter-hint { font-size: 11.5px; color: var(--text-3); user-select: none; }
+  .send-circle {
+    width: 32px; height: 32px; border-radius: 50%; padding: 0;
+    background: var(--accent); border: none; color: #fff;
+    display: inline-flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 8px rgba(59,130,246,0.35);
+  }
+  .send-circle:hover { background: var(--accent-hover); transform: translateY(-1px); }
+  .send-circle:disabled { opacity: 0.4; transform: none; cursor: not-allowed; }
+  .send-circle svg { width: 15px; height: 15px; }
+
+  /* Lists (Jobs / Outbox / Memory) */
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+    background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
+  }
+  .chip.active { background: var(--accent-soft); color: #60a5fa; border-color: rgba(59,130,246,0.3); font-weight: 500; }
+  .list { display: flex; flex-direction: column; gap: 10px; }
+  .row-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 11px; padding: 13px 15px;
+  }
+  .row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  pre.code-out {
+    margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--code-bg);
+    border: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px; white-space: pre-wrap; word-break: break-word; color: var(--text-2);
+    max-height: 280px; overflow: auto;
+  }
+  .obs-list { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  .obs-list li {
+    font-size: 13px; color: var(--text-2); padding: 7px 11px;
+    background: var(--surface-2); border-radius: 8px; border: 1px solid var(--border);
+    word-break: break-word;
+  }
+  mark { background: rgba(245,158,11,0.28); color: var(--text); border-radius: 3px; padding: 0 2px; }
+
+  @media (max-width: 860px) {
+    body { flex-direction: column; overflow: auto; }
+    aside { width: 100%; border-right: none; border-bottom: 1px solid var(--border); padding: 10px 12px; gap: 10px; }
+    nav { flex-direction: row; overflow-x: auto; }
+    .node-card { display: none; }
+    header { padding: 0 14px; }
+    .content { padding: 12px 14px; }
+    .cards-3 { grid-template-columns: 1fr; }
+    .shell { height: auto; min-height: calc(100vh - 108px); }
+    .msg-user { max-width: 92%; }
+    .enter-hint { display: none; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>
-    <span>Muse Agent Bridge</span>
-    <span id="healthBadge" class="badge">Connecting...</span>
-  </h1>
-  <div class="auth">
-    <input id="tokenInput" type="password" placeholder="X-Token" style="width:200px" />
-    <button onclick="saveTokenAndRefresh()">Connect</button>
-    <button class="secondary" onclick="refreshAll()">Refresh</button>
-  </div>
-</header>
 
-<main>
-  <div class="tabs">
-    <div class="tab active" data-tab="overview" onclick="switchTab('overview')">Overview & Chat</div>
-    <div class="tab" data-tab="jobs" onclick="switchTab('jobs')">Jobs</div>
-    <div class="tab" data-tab="outbox" onclick="switchTab('outbox')">Outbox</div>
-    <div class="tab" data-tab="memory" onclick="switchTab('memory')">Memory Graph</div>
+<aside>
+  <div class="brand">
+    <svg class="brand-svg" viewBox="0 0 28 28" fill="none">
+      <defs>
+        <linearGradient id="mg" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8"/>
+          <stop offset="50%" stop-color="#6366f1"/>
+          <stop offset="100%" stop-color="#a855f7"/>
+        </linearGradient>
+      </defs>
+      <path d="M4 22V6l10 9 10-9v16h-3.8V12.5L14 18.2 7.8 12.5V22H4z" fill="url(#mg)"/>
+    </svg>
+    <span class="brand-title">Muse Bridge</span>
+    <span id="verPill" class="ver-pill">v0.2.3</span>
   </div>
 
-  <section id="panel-overview" class="grid" style="grid-template-columns: 1fr;">
-    <div class="grid" id="backendsGrid"></div>
-    <div class="card">
-      <h2>
-        <span>Quick Chat (Live SSE)</span>
-        <div class="row">
-          <select id="chatBackend">
-            <option value="">Default Backend</option>
-            <option value="agy">agy (Antigravity)</option>
-            <option value="codex">codex (OpenAI Codex)</option>
-            <option value="claude-code">claude-code (Claude Code)</option>
-          </select>
-          <input id="chatChannel" value="web-ui" placeholder="channel" style="width:110px" />
-        </div>
-      </h2>
-      <textarea id="chatPrompt" placeholder="Send a prompt to the selected CLI agent backend..."></textarea>
-      <div class="row" style="margin-top:8px;justify-content:space-between;">
-        <span id="chatStatus" class="muted">Idle</span>
-        <button id="sendBtn" onclick="sendChat()">Send (SSE)</button>
-      </div>
-      <pre id="chatOutput" style="margin-top:10px;padding:10px;background:#0f172a;border-radius:8px;min-height:60px;"></pre>
+  <nav>
+    <div class="nav-item active" data-tab="overview" onclick="switchTab('overview')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+      <span data-i18n="nav_overview">概览与对话</span>
     </div>
-  </section>
+    <div class="nav-item" data-tab="jobs" onclick="switchTab('jobs')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h5M8 17h7"/></svg>
+      <span data-i18n="nav_jobs">任务记录</span>
+    </div>
+    <div class="nav-item" data-tab="outbox" onclick="switchTab('outbox')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      <span data-i18n="nav_outbox">通知流</span>
+      <span id="outboxDot" class="nav-dot hidden"></span>
+    </div>
+    <div class="nav-item" data-tab="memory" onclick="switchTab('memory')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.66 3.13 3 7 3s7-1.34 7-3V6"/><path d="M5 12v6c0 1.66 3.13 3 7 3s7-1.34 7-3v-6"/></svg>
+      <span data-i18n="nav_memory">共享记忆</span>
+    </div>
+  </nav>
 
-  <section id="panel-jobs" class="card hidden">
-    <h2><span>Recent Jobs</span><span id="jobsCount" class="muted"></span></h2>
-    <div id="jobsList" class="list"></div>
-  </section>
+  <div class="node-card">
+    <div class="node-row">
+      <span id="nodeDot" class="dot"></span>
+      <span id="nodeLabel" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</span>
+    </div>
+    <div id="nodePing" class="node-sub">ping: —</div>
+  </div>
+</aside>
 
-  <section id="panel-outbox" class="card hidden">
-    <h2><span>Outbox Notifications</span><span id="outboxCount" class="muted"></span></h2>
-    <div id="outboxList" class="list"></div>
-  </section>
-
-  <section id="panel-memory" class="card hidden">
-    <h2>
-      <span>Shared Memory Graph</span>
-      <div class="row">
-        <input id="memQuery" placeholder="Search entities / observations..." onkeydown="if(event.key==='Enter')loadMemory()" />
-        <button class="secondary" onclick="loadMemory()">Search</button>
+<div class="shell">
+  <header>
+    <div>
+      <div class="crumb"><span data-i18n="workspace">工作空间</span> / <span id="crumbTab" data-i18n="nav_overview">概览与对话</span></div>
+      <div class="page-title" id="pageTitle" data-i18n="nav_overview">概览与对话</div>
+    </div>
+    <div class="top-actions">
+      <div id="authBox" style="display:flex;align-items:center;gap:6px;">
+        <input id="tokenInput" type="password" placeholder="X-Token" style="width:165px;height:30px;" onkeydown="if(event.key==='Enter')saveTokenAndRefresh()" />
+        <button class="primary" style="height:30px;" onclick="saveTokenAndRefresh()" data-i18n="connect">连接</button>
       </div>
-    </h2>
-    <div id="memoryList" class="list"></div>
-  </section>
-</main>
+      <span id="connectedBadge" class="pill ok hidden" style="cursor:pointer;height:30px;" onclick="toggleAuthBox()" title="Click to change token">● <span data-i18n="connected">已连接</span></span>
+      <button class="hdr-btn" onclick="toggleLang()" id="langBtn">EN</button>
+      <div class="theme-switch" onclick="toggleTheme()" title="Toggle theme">
+        <span class="theme-opt active" id="thDark">☾</span>
+        <span class="theme-opt" id="thLight">☀</span>
+      </div>
+      <button class="hdr-btn" onclick="refreshAll()">↻ <span data-i18n="refresh">刷新</span></button>
+    </div>
+  </header>
+
+  <div class="content">
+    <!-- Overview & Chat -->
+    <section id="panel-overview" style="display:flex;flex-direction:column;gap:16px;flex:1;min-height:0;">
+      <div class="cards-3" id="backendsGrid"></div>
+
+      <div class="chat-panel">
+        <div class="chat-head">
+          <div class="chat-head-left">
+            <span id="chatDot" class="dot ok"></span>
+            <span data-i18n="live_chat">实时对话（SSE）</span>
+            <span id="chatStatePill" class="pill hidden"></span>
+          </div>
+          <button class="new-chat-btn" onclick="resetChat()" data-i18n="new_chat">+ 新对话</button>
+        </div>
+
+        <div class="chat-messages" id="chatMessages">
+          <div class="empty-state" id="chatEmpty">
+            <h3 data-i18n="chat_welcome_title">开始向 CLI Agent 发送指令</h3>
+            <div style="font-size:12.5px;" data-i18n="chat_welcome_desc">在下方输入框选择后端与思考档位，支持附件上传与实时 SSE 轨迹。</div>
+          </div>
+        </div>
+
+        <div class="composer-area">
+          <div class="composer">
+            <div id="attachList" class="attach-list hidden"></div>
+            <textarea id="chatPrompt" data-i18n-placeholder="chat_placeholder" placeholder="输入指令或问题...（Enter 发送，Shift+Enter 换行）" onkeydown="handleComposerKey(event)"></textarea>
+            <div class="composer-bar">
+              <div class="composer-left">
+                <input type="file" id="filePicker" class="hidden" multiple onchange="handleFileUpload(event)" />
+                <button class="pill-btn" style="padding:0 8px;" onclick="$('filePicker').click()" title="Upload attachment">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                </button>
+
+                <label class="pill-btn" title="Backend">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  <select id="chatBackend">
+                    <option value="" data-i18n="opt_default">默认后端</option>
+                    <option value="agy">Antigravity</option>
+                    <option value="codex">Codex</option>
+                    <option value="claude-code">Claude Code</option>
+                  </select>
+                </label>
+
+                <label class="pill-btn effort-medium" id="effortPill" title="Reasoning Effort">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  <select id="chatEffort" onchange="syncEffortStyle()">
+                    <option value="low">Low</option>
+                    <option value="medium" selected>Medium</option>
+                    <option value="high">High</option>
+                  </select>
+                </label>
+
+                <label class="channel-pill" title="Channel">
+                  <span>#</span>
+                  <input id="chatChannel" value="web-ui" />
+                </label>
+              </div>
+
+              <div class="composer-right">
+                <span class="enter-hint" data-i18n="enter_send">Enter 发送</span>
+                <button id="sendBtn" class="send-circle" onclick="sendChat()" title="Send">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Jobs -->
+    <section id="panel-jobs" class="hidden">
+      <div class="toolbar">
+        <div class="chips" id="jobFilters">
+          <span class="chip active" data-filter="all" onclick="setJobFilter('all')" data-i18n="filter_all">全部</span>
+          <span class="chip" data-filter="done" onclick="setJobFilter('done')" data-i18n="filter_done">已完成</span>
+          <span class="chip" data-filter="running" onclick="setJobFilter('running')" data-i18n="filter_running">运行中</span>
+          <span class="chip" data-filter="error" onclick="setJobFilter('error')" data-i18n="filter_error">失败</span>
+        </div>
+        <span id="jobsCount" style="font-size:12px;color:var(--text-3);"></span>
+      </div>
+      <div id="jobsList" class="list"></div>
+    </section>
+
+    <!-- Outbox -->
+    <section id="panel-outbox" class="hidden">
+      <div class="toolbar">
+        <span style="font-weight:600;" data-i18n="outbox_title">Outbox 通知流</span>
+        <span id="outboxCount" style="font-size:12px;color:var(--text-3);"></span>
+      </div>
+      <div id="outboxList" class="list"></div>
+    </section>
+
+    <!-- Memory -->
+    <section id="panel-memory" class="hidden">
+      <div class="toolbar">
+        <div class="chips" id="entityChips"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <input id="memQuery" data-i18n-placeholder="mem_search" placeholder="搜索实体或记忆关键词..." style="width:210px;" onkeydown="if(event.key==='Enter')loadMemory()" />
+          <button onclick="loadMemory()" data-i18n="search">搜索</button>
+          <button onclick="toggleAddMemory()" data-i18n="add_mem_btn">+ 新增记忆</button>
+          <button class="primary" id="distillBtn" onclick="triggerDistill()" data-i18n="distill_btn">✦ 立即蒸馏</button>
+        </div>
+      </div>
+      <div id="addMemBar" class="row-card hidden" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <select id="addMemEntity" style="min-width:180px;"></select>
+        <input id="addMemText" data-i18n-placeholder="add_mem_placeholder" placeholder="输入一条简短的长期记忆（如：2026-12-12：...）" style="flex:1;min-width:220px;" onkeydown="if(event.key==='Enter')submitAddMemory()" />
+        <button class="primary" onclick="submitAddMemory()" data-i18n="save">保存</button>
+        <button class="ghost" onclick="toggleAddMemory()" data-i18n="cancel">取消</button>
+      </div>
+      <div id="distillNotice" class="row-card hidden" style="margin-bottom:12px;font-size:12.5px;color:var(--text-2);"></div>
+      <div id="memoryList" class="list"></div>
+    </section>
+  </div>
+</div>
 
 <script>
-const $ = (id) => document.getElementById(id);
-let token = localStorage.getItem('mab_token') || '';
-$('tokenInput').value = token;
+const I18N = {
+  zh: {
+    workspace: '工作空间', nav_overview: '概览与对话', nav_jobs: '任务记录', nav_outbox: '通知流', nav_memory: '共享记忆',
+    online: '在线', offline: '离线', connect: '连接', connected: '已连接', refresh: '刷新',
+    live_chat: '实时对话（SSE）', streaming: '思考与执行中...', done: '已完成', interrupted: '流式中断', failed: '执行失败',
+    new_chat: '+ 新对话', chat_welcome_title: '开始向 CLI Agent 发送指令',
+    chat_welcome_desc: '在下方输入框选择后端与思考档位，支持附件上传与实时 SSE 轨迹。',
+    chat_placeholder: '输入指令或问题...（Enter 发送，Shift+Enter 换行）',
+    opt_default: '默认后端', enter_send: 'Enter 发送',
+    installed: '已安装', not_found: '未安装', not_configured: '未检测到本地可执行文件',
+    enter_token_hint: '请在右上角输入 X-Token 并点击「连接」，以加载后端状态、任务记录与共享记忆。',
+    filter_all: '全部', filter_done: '已完成', filter_running: '运行中', filter_error: '失败',
+    outbox_title: 'Outbox 通知流', mem_search: '搜索实体或记忆关键词...', search: '搜索',
+    no_jobs: '暂无任务记录', no_outbox: '通知流为空', no_memory: '没有匹配的记忆条目',
+    all_entities: '全部实体', steps_prefix: '已执行', steps_suffix: '步', copy: '复制', copied: '已复制',
+    obs_unit: '条记录', show_all: '展开全部', reset_done: '已开启新对话，直接发消息即可。', uploading: '上传中...',
+    add_mem_btn: '+ 新增记忆', distill_btn: '✦ 立即蒸馏', distilling: '蒸馏中...',
+    add_mem_placeholder: '输入一条简短的长期记忆（如：2026-12-12：...）', save: '保存', cancel: '取消',
+    mem_saved: '已写入共享记忆', distill_done: '蒸馏完成', distill_skipped: '无需蒸馏（暂无新对话）'
+  },
+  en: {
+    workspace: 'Workspace', nav_overview: 'Overview & Chat', nav_jobs: 'Jobs', nav_outbox: 'Outbox', nav_memory: 'Memory Graph',
+    online: 'Online', offline: 'Offline', connect: 'Connect', connected: 'Connected', refresh: 'Refresh',
+    live_chat: 'Live Chat (SSE)', streaming: 'Streaming...', done: 'Completed', interrupted: 'Interrupted', failed: 'Failed',
+    new_chat: '+ New Chat', chat_welcome_title: 'Send a prompt to your CLI Agent',
+    chat_welcome_desc: 'Pick a backend and reasoning effort below with attachment upload & live SSE traces.',
+    chat_placeholder: 'Ask anything... (Enter to send, Shift+Enter for newline)',
+    opt_default: 'Default', enter_send: 'Enter to send',
+    installed: 'Installed', not_found: 'Not Installed', not_configured: 'CLI binary not detected in PATH',
+    enter_token_hint: 'Enter X-Token in the top right and click Connect to load backends, jobs, and shared memory.',
+    filter_all: 'All', filter_done: 'Done', filter_running: 'Running', filter_error: 'Failed',
+    outbox_title: 'Outbox Notifications', mem_search: 'Search entities or observations...', search: 'Search',
+    no_jobs: 'No jobs yet.', no_outbox: 'Outbox is empty.', no_memory: 'No matching memory entries.',
+    all_entities: 'All Entities', steps_prefix: 'Executed', steps_suffix: 'steps', copy: 'Copy', copied: 'Copied',
+    obs_unit: 'items', show_all: 'Show all', reset_done: 'Started a fresh conversation.', uploading: 'Uploading...',
+    add_mem_btn: '+ Add Memory', distill_btn: '✦ Distill Now', distilling: 'Distilling...',
+    add_mem_placeholder: 'Enter a concise durable memory note...', save: 'Save', cancel: 'Cancel',
+    mem_saved: 'Saved to shared memory', distill_done: 'Distillation complete', distill_skipped: 'Skipped (no new turns)'
+  }
+};
 
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = (id) => document.getElementById(id);
+let lang = localStorage.getItem('mab_lang') || ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en');
+let theme = localStorage.getItem('mab_theme') || 'dark';
+let token = localStorage.getItem('mab_token') || '';
+let currentTab = 'overview';
+let jobFilter = 'all';
+let cachedJobs = [];
+let cachedMemory = [];
+let selectedEntity = '';
+let uploadedFiles = []; // { name, path }
+
+function t(k) { return (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k; }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function nowHHMM() { const d = new Date(); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
+
+function applyI18n() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  $('langBtn').textContent = lang === 'zh' ? 'EN' : '中文';
+  updateTitles();
+}
+
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', theme);
+  $('thDark').classList.toggle('active', theme === 'dark');
+  $('thLight').classList.toggle('active', theme === 'light');
+}
+
+function syncEffortStyle() {
+  const val = $('chatEffort').value;
+  const pill = $('effortPill');
+  pill.classList.remove('effort-high', 'effort-medium');
+  if (val === 'high') pill.classList.add('effort-high');
+  else if (val === 'medium') pill.classList.add('effort-medium');
+}
+
+function toggleLang() {
+  lang = lang === 'zh' ? 'en' : 'zh';
+  localStorage.setItem('mab_lang', lang);
+  applyI18n();
+  refreshAll();
+}
+
+function toggleTheme() {
+  theme = theme === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('mab_theme', theme);
+  applyTheme();
+}
+
+function updateTitles() {
+  const map = { overview: 'nav_overview', jobs: 'nav_jobs', outbox: 'nav_outbox', memory: 'nav_memory' };
+  const label = t(map[currentTab] || 'nav_overview');
+  $('pageTitle').textContent = label;
+  $('crumbTab').textContent = label;
+}
+
+function toggleAuthBox() {
+  $('authBox').classList.toggle('hidden');
+  if (!$('authBox').classList.contains('hidden')) $('tokenInput').focus();
+}
+
+function updateAuthUI(ok) {
+  if (ok && token) {
+    $('authBox').classList.add('hidden');
+    $('connectedBadge').classList.remove('hidden');
+  } else {
+    $('authBox').classList.remove('hidden');
+    $('connectedBadge').classList.add('hidden');
+  }
 }
 
 async function api(path, opts = {}) {
@@ -121,15 +679,17 @@ async function api(path, opts = {}) {
   if (token) headers['X-Token'] = token;
   const resp = await fetch(path, Object.assign({}, opts, { headers }));
   if (!resp.ok) {
-    const t = await resp.text();
-    throw new Error(`HTTP ${resp.status}: ${t.slice(0, 160)}`);
+    const txt = await resp.text();
+    throw new Error(`HTTP ${resp.status}: ${txt.slice(0, 160)}`);
   }
   return resp.json();
 }
 
 function switchTab(name) {
-  document.querySelectorAll('.tab').forEach(el => el.classList.toggle('active', el.dataset.tab === name));
+  currentTab = name;
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.tab === name));
   ['overview','jobs','outbox','memory'].forEach(p => $('panel-' + p).classList.toggle('hidden', p !== name));
+  updateTitles();
   if (name === 'jobs') loadJobs();
   if (name === 'outbox') loadOutbox();
   if (name === 'memory') loadMemory();
@@ -142,117 +702,225 @@ function saveTokenAndRefresh() {
 }
 
 async function loadHealth() {
+  const t0 = performance.now();
   try {
     const h = await fetch('/health').then(r => r.json());
-    $('healthBadge').textContent = `${h.node} · v${h.version || '0.2.0'} · default=${h.defaultBackend || 'agy'}`;
-    $('healthBadge').className = 'badge ok';
-  } catch (e) {
-    $('healthBadge').textContent = 'Offline';
-    $('healthBadge').className = 'badge err';
+    const ms = Math.max(1, Math.round(performance.now() - t0));
+    $('nodeLabel').textContent = `${h.node || 'Bridge'} · ${t('online')}`;
+    $('nodePing').textContent = `ping: ${ms}ms`;
+    $('nodeDot').className = 'dot ok';
+    if (h.version) $('verPill').textContent = 'v' + h.version;
+  } catch {
+    $('nodeLabel').textContent = t('offline');
+    $('nodePing').textContent = 'ping: —';
+    $('nodeDot').className = 'dot err';
   }
 }
 
 async function loadBackends() {
   if (!token) {
-    $('backendsGrid').innerHTML = '<div class="card"><span class="muted">Enter X-Token above and click Connect to load backends, jobs, outbox, and memory graph.</span></div>';
+    updateAuthUI(false);
+    $('backendsGrid').innerHTML = `<div class="b-card" style="grid-column:1/-1;color:var(--text-2);font-size:13px;">${esc(t('enter_token_hint'))}</div>`;
     return;
   }
   try {
     const data = await api('/backends');
+    updateAuthUI(true);
     const entries = Object.entries(data.backends || {});
-    $('backendsGrid').innerHTML = entries.map(([key, b]) => `
-      <div class="card">
-        <h2>
-          <span>${esc(b.name)} (${esc(key)})</span>
-          <span class="badge ${b.available ? 'ok' : 'err'}">${b.available ? 'Installed' : 'Not Found'}</span>
-        </h2>
-        <div class="muted">Version: ${esc(b.version || '—')}</div>
-        <div class="muted">Binary: ${esc(b.bin || '—')}</div>
-        <div class="muted" style="margin-top:6px;">Features: ${(b.features || []).map(esc).join(', ')}</div>
-      </div>
-    `).join('');
+    $('backendsGrid').innerHTML = entries.map(([key, b]) => {
+      const badgeText = b.available ? (b.version ? b.version.replace(/^codex-cli\s+/i, '') : t('installed')) : t('not_found');
+      return `
+        <div class="b-card">
+          <div class="b-head">
+            <span class="b-name">${esc(b.name)}</span>
+            <span class="pill ${b.available ? 'ok' : ''}">${b.available ? '● ' : ''}${esc(badgeText)}</span>
+          </div>
+          <div class="b-tags">${(b.features || []).slice(0, 4).map(f => `<span class="b-tag">${esc(f)}</span>`).join('')}</div>
+          <div class="b-foot">${b.available ? esc(b.bin || '') : esc(t('not_configured'))}</div>
+        </div>
+      `;
+    }).join('');
   } catch (e) {
-    $('backendsGrid').innerHTML = `<div class="card"><span class="badge err">${esc(e.message)}</span></div>`;
+    updateAuthUI(false);
+    $('backendsGrid').innerHTML = `<div class="b-card" style="grid-column:1/-1;"><span class="pill err">${esc(e.message)}</span></div>`;
   }
 }
 
-async function loadJobs() {
-  if (!token) return;
-  try {
-    const data = await api('/jobs?limit=30');
-    const items = data.jobs || [];
-    $('jobsCount').textContent = `${items.length} shown`;
-    $('jobsList').innerHTML = items.length ? items.map(j => `
-      <div class="item">
-        <div class="item-head">
-          <div><strong>${esc(j.id)}</strong> <span class="badge">${esc(j.backend || 'agy')}</span> <span class="badge ${j.status==='done'?'ok':(j.status==='error'?'err':'warn')}">${esc(j.status)}</span></div>
-          <span class="muted">${esc((j.startedAt || '').replace('T',' ').slice(0,19))}${j.durationSec ? ' · ' + j.durationSec + 's' : ''}</span>
-        </div>
-        <div class="muted">Prompt: ${esc((j.prompt || '').slice(0, 160))}</div>
-        ${j.reply ? `<pre>${esc(j.reply.slice(0, 400))}</pre>` : (j.error ? `<pre style="color:#fca5a5">${esc(j.error.slice(0, 300))}</pre>` : '')}
-      </div>
-    `).join('') : '<div class="muted">No jobs yet.</div>';
-  } catch (e) {
-    $('jobsList').innerHTML = `<div class="badge err">${esc(e.message)}</div>`;
+/* Safe lightweight Markdown renderer (fenced code blocks + inline code) */
+function renderMarkdown(text) {
+  const raw = String(text || '');
+  const parts = [];
+  const fenceRe = /```([a-zA-Z0-9._-]*)\n([\s\S]*?)```/g;
+  let last = 0, m;
+  while ((m = fenceRe.exec(raw)) !== null) {
+    if (m.index > last) parts.push({ type: 'text', value: raw.slice(last, m.index) });
+    parts.push({ type: 'code', lang: m[1] || 'text', value: m[2].replace(/\n$/, '') });
+    last = fenceRe.lastIndex;
+  }
+  if (last < raw.length) parts.push({ type: 'text', value: raw.slice(last) });
+
+  const container = document.createElement('div');
+  container.className = 'reply-body';
+  for (const part of parts) {
+    if (part.type === 'code') {
+      const card = document.createElement('div');
+      card.className = 'code-card';
+      const head = document.createElement('div');
+      head.className = 'code-card-head';
+      const langSpan = document.createElement('span');
+      langSpan.textContent = part.lang;
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'ghost';
+      copyBtn.style.cssText = 'padding:1px 6px;font-size:11.5px;';
+      copyBtn.textContent = t('copy');
+      copyBtn.onclick = () => copyText(copyBtn, part.value);
+      head.append(langSpan, copyBtn);
+      const pre = document.createElement('pre');
+      pre.textContent = part.value;
+      card.append(head, pre);
+      container.appendChild(card);
+    } else {
+      const blocks = part.value.split(/\n{2,}/).filter(s => s.trim());
+      for (const blk of blocks) {
+        const p = document.createElement('p');
+        p.innerHTML = esc(blk).replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+        container.appendChild(p);
+      }
+    }
+  }
+  return container;
+}
+
+function copyText(btn, text) {
+  navigator.clipboard.writeText(text).then(() => {
+    const orig = btn.textContent;
+    btn.textContent = t('copied');
+    setTimeout(() => { btn.textContent = orig; }, 1400);
+  }).catch(() => {});
+}
+
+/* File upload via POST /upload */
+async function handleFileUpload(e) {
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if (!files.length) return;
+  if (!token) { toggleAuthBox(); return; }
+
+  for (const file of files) {
+    try {
+      const b64 = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || '').split(',')[1] || '');
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+      const res = await api('/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: file.name, content_base64: b64 })
+      });
+      if (res && res.path) {
+        uploadedFiles.push({ name: file.name, path: res.path });
+        renderAttachments();
+      }
+    } catch (err) {
+      alert(err.message);
+    }
   }
 }
 
-async function loadOutbox() {
-  if (!token) return;
-  try {
-    const data = await api('/outbox?limit=30');
-    const items = (data.messages || []).slice().reverse();
-    $('outboxCount').textContent = `${items.length} messages`;
-    $('outboxList').innerHTML = items.length ? items.map(m => `
-      <div class="item">
-        <div class="item-head">
-          <strong>${esc(m.title || 'Notification')}</strong>
-          <span class="badge ${m.level==='alert'?'err':(m.level==='warn'?'warn':'ok')}">${esc(m.level || 'info')}</span>
-        </div>
-        <div class="muted">${esc(m.createdAt || '')} · ${esc(m.source || '')}</div>
-        <pre>${esc(m.message || '')}</pre>
-      </div>
-    `).join('') : '<div class="muted">Outbox is empty.</div>';
-  } catch (e) {
-    $('outboxList').innerHTML = `<div class="badge err">${esc(e.message)}</div>`;
+function renderAttachments() {
+  const box = $('attachList');
+  if (!uploadedFiles.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  box.innerHTML = uploadedFiles.map((f, i) => `
+    <span class="attach-chip">
+      <span>📎 ${esc(f.name)}</span>
+      <button onclick="removeAttachment(${i})">×</button>
+    </span>
+  `).join('');
+}
+
+function removeAttachment(idx) {
+  uploadedFiles.splice(idx, 1);
+  renderAttachments();
+}
+
+function handleComposerKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendChat();
   }
 }
 
-async function loadMemory() {
-  if (!token) return;
+async function resetChat() {
+  if (!token) { toggleAuthBox(); return; }
+  const channel = $('chatChannel').value.trim() || 'web-ui';
   try {
-    const q = $('memQuery').value.trim();
-    const data = await api('/memory' + (q ? '?q=' + encodeURIComponent(q) : ''));
-    const entities = data.entities || [];
-    $('memoryList').innerHTML = entities.length ? entities.map(ent => `
-      <div class="item">
-        <div class="item-head">
-          <strong>${esc(ent.name)}</strong>
-          <span class="badge">${esc(ent.entityType || 'Note')} · ${(ent.observations || []).length} obs</span>
-        </div>
-        <pre>${(ent.observations || []).slice(-12).map(o => '• ' + esc(o)).join('\n')}</pre>
-      </div>
-    `).join('') : '<div class="muted">No matching memory entities.</div>';
+    await api('/chat/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel })
+    });
+    $('chatMessages').innerHTML = '';
+    const note = document.createElement('div');
+    note.className = 'msg-assistant';
+    note.innerHTML = `<div class="reply-body"><p style="color:var(--text-2);">${esc(t('reset_done'))}</p></div>`;
+    $('chatMessages').appendChild(note);
   } catch (e) {
-    $('memoryList').innerHTML = `<div class="badge err">${esc(e.message)}</div>`;
+    alert(e.message);
   }
 }
 
 async function sendChat() {
   const prompt = $('chatPrompt').value.trim();
-  if (!prompt) return;
-  if (!token) { alert('Please enter X-Token first.'); return; }
+  if (!prompt && !uploadedFiles.length) return;
+  if (!token) { toggleAuthBox(); return; }
+
+  const backend = $('chatBackend').value;
+  const effort = $('chatEffort').value;
+  const channel = $('chatChannel').value.trim() || 'web-ui';
+  const filesToSend = uploadedFiles.map(f => f.path);
+
+  $('chatPrompt').value = '';
+  uploadedFiles = [];
+  renderAttachments();
+
   $('sendBtn').disabled = true;
-  $('chatStatus').textContent = 'Streaming...';
-  $('chatOutput').textContent = '';
+  $('chatStatePill').textContent = t('streaming');
+  $('chatStatePill').className = 'pill warn';
+
+  const empty = $('chatEmpty');
+  if (empty) empty.remove();
+
+  const uWrap = document.createElement('div');
+  uWrap.className = 'msg-user';
+  uWrap.innerHTML = `<div class="user-bubble">${esc(prompt || '[附件]')}<div class="user-time">${nowHHMM()}</div></div>`;
+  $('chatMessages').appendChild(uWrap);
+
+  const aWrap = document.createElement('div');
+  aWrap.className = 'msg-assistant';
+  aWrap.innerHTML = `
+    <details class="trace-bar hidden"><summary><span class="trace-title"></span><span class="trace-check"></span></summary><pre></pre></details>
+    <div class="reply-slot"><div class="reply-body"><p style="color:var(--text-3);">...</p></div></div>
+    <div class="reply-foot"></div>
+  `;
+  $('chatMessages').appendChild(aWrap);
+
+  const traceEl = aWrap.querySelector('details.trace-bar');
+  const traceTitle = aWrap.querySelector('.trace-title');
+  const traceCheck = aWrap.querySelector('.trace-check');
+  const tracePre = traceEl.querySelector('pre');
+  const replySlot = aWrap.querySelector('.reply-slot');
+  const footEl = aWrap.querySelector('.reply-foot');
+  const scrollBottom = () => { $('chatMessages').scrollTop = $('chatMessages').scrollHeight; };
+  scrollBottom();
+
+  const tStart = performance.now();
   try {
-    const body = {
-      prompt,
-      channel: $('chatChannel').value.trim() || 'web-ui',
-      stream: true
-    };
-    const b = $('chatBackend').value;
-    if (b) body.backend = b;
+    const body = { prompt: prompt || '请查看附件并回答。', channel, effort, stream: true };
+    if (backend) body.backend = backend;
+    if (filesToSend.length) body.files = filesToSend;
 
     const resp = await fetch('/chat', {
       method: 'POST',
@@ -266,6 +934,8 @@ async function sendChat() {
     let buf = '';
     let stepsLog = [];
     let receivedDone = false;
+    let finalReply = '';
+
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -280,33 +950,249 @@ async function sendChat() {
         const payload = JSON.parse(dataMatch[1]);
         if (ev === 'progress' && payload.step) {
           stepsLog.push(`[${payload.step.label}] ${payload.step.detail}`);
-          $('chatStatus').textContent = `Running (${stepsLog.length} steps)...`;
-          $('chatOutput').textContent = stepsLog.join('\n');
+          traceEl.classList.remove('hidden');
+          const sec = ((performance.now() - tStart) / 1000).toFixed(1);
+          traceTitle.textContent = `▶ ${t('steps_prefix')} ${stepsLog.length} ${t('steps_suffix')} · ${sec}s`;
+          tracePre.textContent = stepsLog.join('\n');
+          scrollBottom();
         } else if (ev === 'delta' && payload.text) {
-          $('chatOutput').textContent = payload.text;
+          finalReply = payload.text;
+          replySlot.innerHTML = '';
+          replySlot.appendChild(renderMarkdown(finalReply));
+          scrollBottom();
         } else if (ev === 'done') {
           receivedDone = true;
-          $('chatStatus').textContent = payload.ok ? `Done (${payload.backend || 'default'})` : `Error (${payload.backend || 'default'})`;
-          $('chatOutput').textContent = payload.reply || payload.error || '(empty reply)';
+          finalReply = payload.reply || payload.error || '(empty)';
+          const sec = payload.durationSec != null ? payload.durationSec : ((performance.now() - tStart) / 1000).toFixed(1);
+          if (stepsLog.length) {
+            traceTitle.textContent = `▶ ${t('steps_prefix')} ${stepsLog.length} ${t('steps_suffix')} · ${sec}s`;
+            traceCheck.textContent = payload.ok ? '✓' : '!';
+          }
+          replySlot.innerHTML = '';
+          replySlot.appendChild(renderMarkdown(finalReply));
+          $('chatStatePill').classList.add('hidden');
+          const cpBtn = document.createElement('button');
+          cpBtn.className = 'ghost';
+          cpBtn.style.cssText = 'padding:1px 6px;font-size:11.5px;';
+          cpBtn.textContent = t('copy');
+          cpBtn.onclick = () => copyText(cpBtn, finalReply);
+          footEl.innerHTML = `<span style="color:${payload.ok?'var(--ok)':'var(--err)'};">${payload.ok ? '✓' : '✕'} ${esc(payload.ok ? t('done') : t('failed'))}</span><span>· ${esc(payload.backend || backend || 'agy')}</span><span>· ${sec}s</span>`;
+          footEl.appendChild(cpBtn);
+          scrollBottom();
         }
       }
     }
     if (!receivedDone) {
-      $('chatStatus').textContent = 'Stream interrupted';
+      $('chatStatePill').textContent = t('interrupted');
+      $('chatStatePill').className = 'pill warn';
     }
   } catch (e) {
-    $('chatStatus').textContent = 'Failed';
-    $('chatOutput').textContent = e.message;
+    replySlot.innerHTML = `<div class="reply-body"><p style="color:var(--err);">${esc(e.message)}</p></div>`;
+    $('chatStatePill').textContent = t('failed');
+    $('chatStatePill').className = 'pill err';
   } finally {
     $('sendBtn').disabled = false;
   }
 }
 
+/* Jobs / Outbox / Memory */
+function setJobFilter(f) {
+  jobFilter = f;
+  document.querySelectorAll('#jobFilters .chip').forEach(el => el.classList.toggle('active', el.dataset.filter === f));
+  renderJobs();
+}
+
+async function loadJobs() {
+  if (!token) return;
+  try {
+    const data = await api('/jobs?limit=50');
+    cachedJobs = data.jobs || [];
+    renderJobs();
+  } catch (e) {
+    $('jobsList').innerHTML = `<div class="row-card"><span class="pill err">${esc(e.message)}</span></div>`;
+  }
+}
+
+function renderJobs() {
+  const list = jobFilter === 'all' ? cachedJobs : cachedJobs.filter(j => j.status === jobFilter);
+  $('jobsCount').textContent = `${list.length} / ${cachedJobs.length}`;
+  if (!list.length) { $('jobsList').innerHTML = `<div class="row-card" style="color:var(--text-3);">${esc(t('no_jobs'))}</div>`; return; }
+  $('jobsList').innerHTML = list.map(j => `
+    <div class="row-card">
+      <div class="row-head">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <strong class="mono">${esc(j.id)}</strong>
+          <span class="pill accent">${esc(j.backend || 'agy')}</span>
+          <span class="pill ${j.status==='done'?'ok':(j.status==='error'?'err':'warn')}">${esc(j.status)}</span>
+          ${j.durationSec != null ? `<span style="font-size:12px;color:var(--text-3);">${j.durationSec}s</span>` : ''}
+        </div>
+        <span style="font-size:12px;color:var(--text-3);">${esc((j.startedAt || '').replace('T',' ').slice(0,19))}</span>
+      </div>
+      <div style="font-size:13px;color:var(--text-2);">${esc(j.prompt || '')}</div>
+      ${j.reply ? `<pre class="code-out">${esc(j.reply)}</pre>` : (j.error ? `<pre class="code-out" style="color:var(--err)">${esc(j.error)}</pre>` : '')}
+    </div>
+  `).join('');
+}
+
+async function loadOutbox() {
+  if (!token) return;
+  try {
+    const data = await api('/outbox?limit=40');
+    const items = (data.messages || []).slice().reverse();
+    $('outboxCount').textContent = `${items.length}`;
+    $('outboxDot').classList.toggle('hidden', items.length === 0);
+    if (!items.length) { $('outboxList').innerHTML = `<div class="row-card" style="color:var(--text-3);">${esc(t('no_outbox'))}</div>`; return; }
+    $('outboxList').innerHTML = items.map(m => `
+      <div class="row-card" style="border-left:3px solid ${m.level==='alert'?'var(--err)':(m.level==='warn'?'var(--amber)':'var(--ok)')};">
+        <div class="row-head">
+          <strong>${esc(m.title || 'Notification')}</strong>
+          <span class="pill ${m.level==='alert'?'err':(m.level==='warn'?'warn':'ok')}">${esc(m.level || 'info')}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-3);">${esc((m.createdAt || '').replace('T',' ').slice(0,19))} · ${esc(m.source || '')}</div>
+        <pre class="code-out">${esc(m.message || '')}</pre>
+      </div>
+    `).join('');
+  } catch (e) {
+    $('outboxList').innerHTML = `<div class="row-card"><span class="pill err">${esc(e.message)}</span></div>`;
+  }
+}
+
+async function loadMemory() {
+  if (!token) return;
+  try {
+    const q = $('memQuery').value.trim();
+    const data = await api('/memory' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    cachedMemory = data.entities || [];
+    renderEntityChips();
+    renderMemory(q);
+  } catch (e) {
+    $('memoryList').innerHTML = `<div class="row-card"><span class="pill err">${esc(e.message)}</span></div>`;
+  }
+}
+
+function renderEntityChips() {
+  const chips = [`<span class="chip ${!selectedEntity?'active':''}" onclick="selectEntity('')">${esc(t('all_entities'))} (${cachedMemory.length})</span>`];
+  for (const ent of cachedMemory) {
+    chips.push(`<span class="chip ${selectedEntity===ent.name?'active':''}" onclick="selectEntity('${esc(ent.name)}')">${esc(ent.name)} (${(ent.observations||[]).length})</span>`);
+  }
+  $('entityChips').innerHTML = chips.join('');
+  const sel = $('addMemEntity');
+  if (sel) {
+    const cur = sel.value;
+    sel.innerHTML = cachedMemory.map(e => `<option value="${esc(e.name)}">${esc(e.name)}</option>`).join('');
+    if (cur && cachedMemory.some(e => e.name === cur)) sel.value = cur;
+  }
+}
+
+function toggleAddMemory() {
+  const bar = $('addMemBar');
+  bar.classList.toggle('hidden');
+  if (!bar.classList.contains('hidden')) $('addMemText').focus();
+}
+
+async function submitAddMemory() {
+  if (!token) { toggleAuthBox(); return; }
+  const entityName = $('addMemEntity').value;
+  const content = $('addMemText').value.trim();
+  if (!entityName || !content) return;
+  try {
+    await api('/memory/observe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entityName, contents: [content] })
+    });
+    $('addMemText').value = '';
+    $('addMemBar').classList.add('hidden');
+    const notice = $('distillNotice');
+    notice.classList.remove('hidden');
+    notice.innerHTML = `<span style="color:var(--ok);">✓ ${esc(t('mem_saved'))}</span> · <strong>${esc(entityName)}</strong>: ${esc(content)}`;
+    await loadMemory();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function triggerDistill() {
+  if (!token) { toggleAuthBox(); return; }
+  const btn = $('distillBtn');
+  const notice = $('distillNotice');
+  btn.disabled = true;
+  btn.textContent = t('distilling');
+  notice.classList.remove('hidden');
+  notice.textContent = t('distilling');
+  try {
+    const res = await api('/memory/distill', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    if (res.skipped) {
+      notice.innerHTML = `<span style="color:var(--text-2);">● ${esc(t('distill_skipped'))} (${esc(res.reason || '')})</span>`;
+    } else {
+      notice.innerHTML = `<span style="color:var(--ok);">✓ ${esc(t('distill_done'))}</span> · scanned=${res.turnsScanned ?? 0}, added=${res.addedCount ?? 0}`;
+      await loadMemory();
+    }
+  } catch (e) {
+    notice.innerHTML = `<span style="color:var(--err);">✕ ${esc(e.message)}</span>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = t('distill_btn');
+  }
+}
+
+function selectEntity(name) { selectedEntity = name; renderEntityChips(); renderMemory($('memQuery').value.trim()); }
+
+function highlight(text, q) {
+  const safe = esc(text);
+  if (!q) return safe;
+  return safe.replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+}
+
+function renderMemory(q) {
+  const list = selectedEntity ? cachedMemory.filter(e => e.name === selectedEntity) : cachedMemory;
+  if (!list.length) { $('memoryList').innerHTML = `<div class="row-card" style="color:var(--text-3);">${esc(t('no_memory'))}</div>`; return; }
+  $('memoryList').innerHTML = list.map((ent, idx) => {
+    const obs = (ent.observations || []).slice().reverse();
+    const preview = obs.slice(0, 15);
+    const hasMore = obs.length > 15;
+    return `
+      <div class="row-card">
+        <div class="row-head">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <strong>${highlight(ent.name, q)}</strong>
+            <span class="pill">${esc(ent.entityType || 'Note')}</span>
+          </div>
+          <span style="font-size:12px;color:var(--text-3);">${obs.length} ${esc(t('obs_unit'))}</span>
+        </div>
+        <ul class="obs-list" id="obs-${idx}">
+          ${preview.map(o => `<li>${highlight(o, q)}</li>`).join('')}
+        </ul>
+        ${hasMore ? `<button class="ghost" style="margin-top:8px;font-size:12px;" onclick="expandObs(${idx}, '${esc(ent.name)}')">${esc(t('show_all'))} (${obs.length})</button>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+function expandObs(idx, name) {
+  const ent = cachedMemory.find(e => e.name === name);
+  if (!ent) return;
+  const q = $('memQuery').value.trim();
+  const ul = $('obs-' + idx);
+  if (ul) ul.innerHTML = (ent.observations || []).slice().reverse().map(o => `<li>${highlight(o, q)}</li>`).join('');
+}
+
 async function refreshAll() {
   await loadHealth();
   await loadBackends();
+  if (currentTab === 'jobs') loadJobs();
+  if (currentTab === 'outbox') loadOutbox();
+  if (currentTab === 'memory') loadMemory();
 }
 
+$('tokenInput').value = token;
+syncEffortStyle();
+applyTheme();
+applyI18n();
 refreshAll();
 </script>
 </body>

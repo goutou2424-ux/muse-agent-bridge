@@ -1339,7 +1339,7 @@ async function handleRequest(req, res) {
     const cdpOk = await checkChromeCdp();
     return json(res, 200, {
       ok: true,
-      version: '0.2.2',
+      version: '0.2.3',
       node: NODE_NAME,
       defaultBackend: DEFAULT_BACKEND,
       ui: '/ui',
