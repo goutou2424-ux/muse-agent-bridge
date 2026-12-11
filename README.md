@@ -129,7 +129,7 @@ npm run distill:dry
 - **Live SSE Streaming**: Pass `"stream": true` to `POST /chat` or subscribe to `GET /jobs/:id/stream` for real-time `init`, `progress`, `delta`, and `done` events.
 - **Zero-Dependency Web UI (`GET /ui`)**: Built-in single-page console to inspect backends, chat over SSE, monitor jobs/outbox, and search the shared MCP memory graph.
 - **Multi-Source Memory Distillation**: Configure `TRANSCRIPT_DIRS` in `.env` to distill synced desktop/CLI `transcript.jsonl` files alongside bridge jobs.
-- **Docker Compose Deployment**: Run `cp .env.example .env && docker compose up -d` out of the box.
+- **Docker Compose Deployment**: Run `cp .env.example .env && docker compose up -d` (binds `127.0.0.1` by default; note that the minimal Node image does not bundle `agy`/`codex`/`claude` CLIs—mount host binaries or extend the Dockerfile if you invoke CLI backends inside the container).
 
 ---
 

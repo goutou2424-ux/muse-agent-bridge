@@ -144,6 +144,14 @@ function parseAgyJsonOutput(rawOutput) {
 // ============================================================
 const jobs = new Map();
 const jobStreamListeners = new Map(); // jobId -> Set<{ res, heartbeat }>
+const activeAdapterChildren = new Set();
+
+function safeTokenEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 function writeSseEvent(res, event, data) {
   if (!res || res.writableEnded || res.destroyed) return false;
@@ -515,6 +523,7 @@ function executeJobEntry(entry, onReleased) {
   job.queuePosition = 0;
   job.dispatchedAt = new Date().toISOString();
   saveJob(job);
+  emitJobStreamEvent(job.id, 'status', { jobId: job.id, backend: job.backend || 'agy', status: 'running', startedAt: job.dispatchedAt });
 
   let settled = false;
   let killGraceTimer = null;
@@ -575,6 +584,15 @@ function executeJobEntry(entry, onReleased) {
       }
     }
 
+    emitJobStreamEvent(job.id, 'done', {
+      ok: job.status === 'done',
+      jobId: job.id,
+      backend: job.backend || 'agy',
+      status: job.status,
+      reply: job.reply || job.output || '',
+      error: job.error || ''
+    });
+    closeJobStreamListeners(job.id);
     if (onReleased) onReleased();
     resolveDone(true);
   };
@@ -894,6 +912,7 @@ function executeWarmChatEntry(entry, onReleased) {
   job.status = 'running';
   job.queuePosition = 0;
   job.dispatchedAt = new Date().toISOString();
+  emitJobStreamEvent(job.id, 'status', { jobId: job.id, backend: 'agy', status: 'running', startedAt: job.dispatchedAt });
 
   const { worker, reused } = getOrCreateWarmWorker(channel, warmConfig);
   job.warmReused = reused;
@@ -982,14 +1001,20 @@ function executeAdapterEntry(entry, onComplete) {
   job.steps = job.steps || [];
   saveJob(job);
 
-  emitJobStreamEvent(job.id, 'init', {
+  emitJobStreamEvent(job.id, 'status', {
     jobId: job.id,
     backend: job.backend,
     status: job.status,
     startedAt: job.dispatchedAt
   });
 
+  let spawnedChild = null;
   adapters.runAdapterTurn(job.backend, {
+    onSpawn: (child) => {
+      spawnedChild = child;
+      activeAdapterChildren.add(child);
+      child.on('close', () => activeAdapterChildren.delete(child));
+    },
     prompt: job.prompt,
     conversationId: job.conversationId || undefined,
     model: job.model && job.model !== 'default' ? job.model : undefined,
@@ -1226,7 +1251,11 @@ const server = http.createServer(async (req, res) => {
     if (!fs.existsSync(UI_HTML_PATH)) {
       return json(res, 404, { error: 'UI file not found' });
     }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-cache',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+    });
     return res.end(fs.readFileSync(UI_HTML_PATH, 'utf8'));
   }
 
@@ -1234,7 +1263,7 @@ const server = http.createServer(async (req, res) => {
     const cdpOk = await checkChromeCdp();
     return json(res, 200, {
       ok: true,
-      version: '0.2.0',
+      version: '0.2.1',
       node: NODE_NAME,
       defaultBackend: DEFAULT_BACKEND,
       ui: '/ui',
@@ -1247,7 +1276,7 @@ const server = http.createServer(async (req, res) => {
   const auth = req.headers['x-token']
     || (req.headers['authorization'] || '').replace(/^Bearer\s+/i, '')
     || (url.pathname.endsWith('/stream') ? (url.searchParams.get('token') || '') : '');
-  if (auth !== TOKEN) {
+  if (!safeTokenEqual(auth, TOKEN)) {
     return json(res, 401, { error: 'Unauthorized: missing or invalid X-Token' });
   }
 
@@ -1646,6 +1675,9 @@ const server = http.createServer(async (req, res) => {
       destroyWarmWorker(channel, 'reset');
       const sessions = loadChatSessions();
       delete sessions[channel];
+      for (const b of adapters.SUPPORTED_BACKENDS) {
+        delete sessions[`${channel}:${b}`];
+      }
       saveChatSessions(sessions);
       return json(res, 200, { ok: true, channel, reset: true, reply: '已重置直聊会话，下一条消息将开启新对话。' });
     } catch (e) {
@@ -1696,6 +1728,9 @@ const server = http.createServer(async (req, res) => {
         destroyWarmWorker(channel, 'reset');
         const sessions = loadChatSessions();
         delete sessions[channel];
+        for (const b of adapters.SUPPORTED_BACKENDS) {
+          delete sessions[`${channel}:${b}`];
+        }
         saveChatSessions(sessions);
         if (!prompt || /^(\/new|新对话|重置对话)$/i.test(prompt)) {
           return json(res, 200, { ok: true, status: 'done', channel, reset: true, conversationId: null, reply: '已开启新对话，直接发消息即可。' });
@@ -2007,6 +2042,10 @@ function shutdownWarmWorkers() {
   for (const ch of Array.from(warmWorkers.keys())) {
     destroyWarmWorker(ch, 'bridge-shutdown');
   }
+  for (const child of Array.from(activeAdapterChildren)) {
+    adapters.killChildTree(child);
+  }
+  activeAdapterChildren.clear();
   process.exit(0);
 }
 process.on('SIGTERM', shutdownWarmWorkers);

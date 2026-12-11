@@ -148,8 +148,10 @@ function runCodexTurn(opts) {
   }
   args.push('--json', '--skip-git-repo-check');
 
-  if (cfg.codexSandbox) {
+  if (!conversationId && cfg.codexSandbox) {
     args.push('-s', cfg.codexSandbox);
+  } else if (conversationId && cfg.codexSandbox) {
+    args.push('-c', `sandbox_mode="${String(cfg.codexSandbox).replace(/"/g, '')}"`);
   }
   if (cfg.codexFullAuto) {
     args.push('-c', 'approval_policy="never"');
@@ -178,7 +180,7 @@ function runCodexTurn(opts) {
     }
   }
 
-  args.push(prompt);
+  args.push('--', prompt);
 
   return new Promise((resolve, reject) => {
     const startedAt = Date.now();
@@ -321,7 +323,7 @@ function runClaudeCodeTurn(opts) {
 
   const cfg = getBackendConfig(config);
   const bin = resolveBinary(cfg.claudeBin, env) || cfg.claudeBin;
-  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose'];
+  const args = ['--output-format', 'stream-json', '--verbose'];
 
   if (conversationId) {
     args.push('--resume', conversationId);
@@ -333,6 +335,7 @@ function runClaudeCodeTurn(opts) {
   if (cfg.claudePermissionMode) {
     args.push('--permission-mode', cfg.claudePermissionMode);
   }
+  args.push('-p', '--', prompt);
 
   return new Promise((resolve, reject) => {
     const startedAt = Date.now();
@@ -456,5 +459,6 @@ module.exports = {
   resolveBinary,
   getBackendConfig,
   listBackends,
-  runAdapterTurn
+  runAdapterTurn,
+  killChildTree
 };

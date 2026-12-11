@@ -433,12 +433,16 @@ Strict rules:
           } catch {}
         }
       }
-      const newBridgeIds = turns.filter(t => t.source === 'bridge').map(t => t.id);
-      const newTranscriptIds = turns.filter(t => t.source === 'transcript').map(t => t.id);
+      const bridgeBatch = turns.filter(t => t.source === 'bridge');
+      const transcriptBatch = turns.filter(t => t.source === 'transcript');
+      const newBridgeIds = bridgeBatch.map(t => t.id);
+      const newTranscriptIds = transcriptBatch.map(t => t.id);
+      const maxBridgeTs = bridgeBatch.length > 0 ? Math.max(...bridgeBatch.map(t => t.ts)) : 0;
+      const maxTranscriptTs = transcriptBatch.length > 0 ? Math.max(...transcriptBatch.map(t => t.ts)) : 0;
       const nextState = {
-        lastDistilledAt: newBridgeIds.length > 0 ? new Date().toISOString() : (state.lastDistilledAt || null),
+        lastDistilledAt: maxBridgeTs > 0 ? new Date(maxBridgeTs).toISOString() : (state.lastDistilledAt || null),
         processedJobIds: [...new Set([...(state.processedJobIds || []), ...newBridgeIds])],
-        lastTranscriptDistilledAt: newTranscriptIds.length > 0 ? new Date().toISOString() : (state.lastTranscriptDistilledAt || null),
+        lastTranscriptDistilledAt: maxTranscriptTs > 0 ? new Date(maxTranscriptTs).toISOString() : (state.lastTranscriptDistilledAt || null),
         processedTranscriptTurnIds: [...new Set([...(state.processedTranscriptTurnIds || []), ...newTranscriptIds])],
         lastRunSummary: {
           at: new Date().toISOString(),

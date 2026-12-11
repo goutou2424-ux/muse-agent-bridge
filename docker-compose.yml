@@ -1,7 +1,7 @@
 services:
   muse-agent-bridge:
     build: .
-    image: muse-agent-bridge:0.2.0
+    image: muse-agent-bridge:0.2.1
     container_name: muse-agent-bridge
     restart: unless-stopped
     env_file:
@@ -12,9 +12,14 @@ services:
       DATA_DIR: /app/data
       MEMORY_FILE: /app/data/memory.json
     ports:
-      - "${BRIDGE_PORT:-8787}:8787"
+      # Bind to 127.0.0.1 by default so Docker never bypasses host firewall (UFW).
+      # Override BRIDGE_BIND_IP with your Tailscale/LAN IP if remote access is needed.
+      - "${BRIDGE_BIND_IP:-127.0.0.1}:${BRIDGE_PORT:-8787}:8787"
     volumes:
-      - ./data:/app/data
-      # Optional: mount host CLI binaries or shared MCP memory graph
-      # - /path/to/memory.json:/app/data/memory.json
-      # - ${HOME}/.codex:/home/node/.codex
+      # Named volume inherits container's node:node ownership (avoids root-owned bind-mount errors)
+      - muse_bridge_data:/app/data
+      # NOTE: The base image is zero-dependency Node.js and does not bundle agy/codex/claude CLIs.
+      # To invoke CLI agent backends inside Docker, install them in a custom image or mount host binaries/auth.
+
+volumes:
+  muse_bridge_data:
