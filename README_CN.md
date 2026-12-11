@@ -129,7 +129,7 @@ npm run distill:dry
 - **实时 SSE 流式推送**：`POST /chat` 传入 `"stream": true` 或订阅 `GET /jobs/:id/stream`，实时接收 `init`、`progress`、`delta`、`done` 事件，并内置 403/限流/超时可读错误兜底。
 - **零依赖轻量 Web 控制台（`GET /ui`）**：无需前端构建，单页查看后端状态、直接发起 SSE 对话、浏览 Jobs / Outbox 与检索共享 MCP 记忆图谱。
 - **多端对话记忆蒸馏**：在 `.env` 配置 `TRANSCRIPT_DIRS` 即可自动扫描多端同步的 `transcript.jsonl` 并去重蒸馏进共享记忆。
-- **Docker 一键部署**：附带 `Dockerfile` 与 `docker-compose.yml`，`cp .env.example .env && docker compose up -d` 即可启动（默认仅绑定 `127.0.0.1` 防绕过宿主机防火墙；注意基础镜像不含 `agy`/`codex`/`claude` 二进制，如需在容器内调用 CLI 后端请自定义镜像或挂载宿主机二进制与认证目录）。
+- **Docker 一键部署**：附带 `Dockerfile` 与 `docker-compose.yml`，`cp .env.example .env（先在 .env 填入强随机 BRIDGE_TOKEN）后执行 docker compose up -d` 即可启动（默认仅绑定 `127.0.0.1` 防绕过宿主机防火墙；注意基础镜像不含 `agy`/`codex`/`claude` 二进制，如需在容器内调用 CLI 后端请自定义镜像或挂载宿主机二进制与认证目录）。
 
 ---
 

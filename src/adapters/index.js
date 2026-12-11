@@ -291,8 +291,8 @@ function runCodexTurn(opts) {
       if (timedOut) {
         return reject(Object.assign(new Error(`Codex timed out after ${timeoutSec}s`), { timedOut: true, steps, durationSec }));
       }
-      if (code !== 0 && !finalReply) {
-        return reject(Object.assign(new Error(stderrText.trim() || `Codex exited with code ${code}`), { code, steps, durationSec }));
+      if (code !== 0) {
+        return reject(Object.assign(new Error(stderrText.trim() || `Codex exited with code ${code}`), { code, steps, durationSec, partialReply: finalReply.trim() }));
       }
       resolve({
         backend: 'codex',
@@ -355,6 +355,7 @@ function runClaudeCodeTurn(opts) {
     let usage = null;
     const steps = [];
     let timedOut = false;
+    let protocolError = false;
 
     const timer = setTimeout(() => {
       timedOut = true;
@@ -399,6 +400,7 @@ function runClaudeCodeTurn(opts) {
         }
         if (ev.usage) usage = ev.usage;
         if (ev.is_error) {
+          protocolError = true;
           stderrText += `\n${ev.result || 'Claude Code returned an error'}`;
         }
       }
@@ -430,8 +432,8 @@ function runClaudeCodeTurn(opts) {
       if (timedOut) {
         return reject(Object.assign(new Error(`Claude Code timed out after ${timeoutSec}s`), { timedOut: true, steps, durationSec }));
       }
-      if (code !== 0 && !finalReply) {
-        return reject(Object.assign(new Error(stderrText.trim() || `Claude Code exited with code ${code}`), { code, steps, durationSec }));
+      if (code !== 0 || protocolError) {
+        return reject(Object.assign(new Error(stderrText.trim() || `Claude Code exited with code ${code}`), { code, steps, durationSec, partialReply: finalReply.trim() }));
       }
       resolve({
         backend: 'claude-code',

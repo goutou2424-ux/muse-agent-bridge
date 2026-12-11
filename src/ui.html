@@ -265,6 +265,7 @@ async function sendChat() {
     const dec = new TextDecoder();
     let buf = '';
     let stepsLog = [];
+    let receivedDone = false;
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -284,10 +285,14 @@ async function sendChat() {
         } else if (ev === 'delta' && payload.text) {
           $('chatOutput').textContent = payload.text;
         } else if (ev === 'done') {
+          receivedDone = true;
           $('chatStatus').textContent = payload.ok ? `Done (${payload.backend || 'default'})` : `Error (${payload.backend || 'default'})`;
           $('chatOutput').textContent = payload.reply || payload.error || '(empty reply)';
         }
       }
+    }
+    if (!receivedDone) {
+      $('chatStatus').textContent = 'Stream interrupted';
     }
   } catch (e) {
     $('chatStatus').textContent = 'Failed';

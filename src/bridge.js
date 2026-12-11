@@ -37,8 +37,9 @@ const UI_HTML_PATH = path.join(__dirname, 'ui.html');
 const HOST = process.env.BRIDGE_HOST || '127.0.0.1';
 const PORT = Number(process.env.BRIDGE_PORT || 8787);
 const TOKEN = (process.env.BRIDGE_TOKEN || '').trim();
-if (!TOKEN) {
-  console.error('[bridge] FATAL: BRIDGE_TOKEN is required. Set it via environment variable or .env file.');
+const PLACEHOLDER_TOKENS = /^(replace-with-.*|changeme|example-token|your-token|secret|token)$/i;
+if (!TOKEN || PLACEHOLDER_TOKENS.test(TOKEN)) {
+  console.error('[bridge] FATAL: BRIDGE_TOKEN must be set to a strong non-placeholder secret (e.g. `openssl rand -hex 24`).');
   process.exit(1);
 }
 
@@ -68,8 +69,35 @@ const USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_STORED_JOBS = Number(process.env.MAX_STORED_JOBS || 500) || 500;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024; // 2MB cap per stream
 
+const MAX_QUEUE_LENGTH = Math.max(1, Number(process.env.MAX_QUEUE_LENGTH || 50) || 50);
+const MAX_PARALLEL_JOBS = Math.max(1, Number(process.env.MAX_PARALLEL_JOBS || 8) || 8);
+let activeParallelJobs = 0;
+
+const UPLOADS_REAL_DIR = fs.realpathSync(UPLOADS_DIR);
+function resolveSafeUploadPath(inputPathOrName, isBasename = false) {
+  try {
+    const target = isBasename
+      ? path.join(UPLOADS_REAL_DIR, path.basename(String(inputPathOrName || '')))
+      : path.resolve(String(inputPathOrName || ''));
+    if (!fs.existsSync(target)) return null;
+    const real = fs.realpathSync(target);
+    if (!real.startsWith(UPLOADS_REAL_DIR + path.sep)) return null;
+    const st = fs.statSync(real);
+    if (!st.isFile()) return null;
+    return real;
+  } catch {
+    return null;
+  }
+}
+
+const SANITIZED_PARENT_ENV = { ...process.env };
+delete SANITIZED_PARENT_ENV.BRIDGE_TOKEN;
+delete SANITIZED_PARENT_ENV.DISTILL_API_KEY;
+delete SANITIZED_PARENT_ENV.SILICONFLOW_API_KEY;
+delete SANITIZED_PARENT_ENV.OPENAI_API_KEY;
+
 const AGY_ENV = {
-  ...process.env,
+  ...SANITIZED_PARENT_ENV,
   HOME: process.env.AGY_HOME || process.env.HOME || os.homedir(),
   LEDGERS_DIR,
   MEMORY_FILE
@@ -972,6 +1000,17 @@ function executeWarmChatEntry(entry, onReleased) {
         scheduleWarmIdleCleanup(worker);
       }
 
+      emitJobStreamEvent(job.id, 'done', {
+        ok: job.status === 'done',
+        jobId: job.id,
+        backend: job.backend || 'agy',
+        status: job.status,
+        conversationId: job.conversationId || null,
+        reply: job.reply || '',
+        error: job.error || ''
+      });
+      closeJobStreamListeners(job.id);
+
       if (onReleased) onReleased();
       resolveDone(true);
     }
@@ -981,8 +1020,8 @@ function executeWarmChatEntry(entry, onReleased) {
 
   turn.timeoutTimer = setTimeout(() => {
     if (turn.settled) return;
-    destroyWarmWorker(channel, `timeout-${timeoutSec}s`);
     turn.finish('error', null, true, `[bridge] Warm chat turn timed out after ${timeoutSec}s`);
+    destroyWarmWorker(channel, `timeout-${timeoutSec}s`);
   }, timeoutSec * 1000);
 
   try {
@@ -1203,13 +1242,32 @@ function json(res, status, data) {
 
 function readBody(req, maxBytes = 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    let raw = '';
-    req.on('data', (c) => {
-      raw += c;
-      if (raw.length > maxBytes) reject(new Error('Body too large'));
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+    req.on('data', (chunk) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > maxBytes) {
+        settled = true;
+        req.pause();
+        const err = new Error(`Body too large (limit ${maxBytes} bytes)`);
+        err.statusCode = 413;
+        return reject(err);
+      }
+      chunks.push(buf);
     });
-    req.on('end', () => resolve(raw));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -1245,7 +1303,25 @@ function fetchLiveModels() {
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${HOST}:${PORT}`);
+  try {
+    await handleRequest(req, res);
+  } catch (e) {
+    if (!res.headersSent) {
+      const status = (e && e.statusCode) || (e instanceof URIError ? 400 : 500);
+      json(res, status, { error: String((e && e.message) || e) });
+    } else if (!res.writableEnded && !res.destroyed) {
+      try { res.end(); } catch (_) {}
+    }
+  }
+});
+
+async function handleRequest(req, res) {
+  let url;
+  try {
+    url = new URL(req.url, `http://${HOST}:${PORT}`);
+  } catch {
+    return json(res, 400, { error: 'Malformed request URL' });
+  }
 
   if (req.method === 'GET' && (url.pathname === '/ui' || url.pathname === '/ui/')) {
     if (!fs.existsSync(UI_HTML_PATH)) {
@@ -1263,7 +1339,7 @@ const server = http.createServer(async (req, res) => {
     const cdpOk = await checkChromeCdp();
     return json(res, 200, {
       ok: true,
-      version: '0.2.1',
+      version: '0.2.2',
       node: NODE_NAME,
       defaultBackend: DEFAULT_BACKEND,
       ui: '/ui',
@@ -1363,14 +1439,14 @@ const server = http.createServer(async (req, res) => {
         url: `/uploads/${encodeURIComponent(savedName)}`
       });
     } catch (e) {
-      return json(res, 400, { error: String(e.message || e) });
+      return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/uploads/')) {
     const savedName = path.basename(decodeURIComponent(url.pathname.slice('/uploads/'.length)));
-    const fullPath = path.join(UPLOADS_DIR, savedName);
-    if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+    const fullPath = resolveSafeUploadPath(savedName, true);
+    if (!fullPath) {
       return json(res, 404, { error: 'Upload not found' });
     }
     const ext = path.extname(savedName).toLowerCase();
@@ -1380,7 +1456,11 @@ const server = http.createServer(async (req, res) => {
       '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8'
     };
     res.writeHead(200, { 'Content-Type': mimeMap[ext] || 'application/octet-stream' });
-    fs.createReadStream(fullPath).pipe(res);
+    const stream = fs.createReadStream(fullPath);
+    stream.on('error', () => {
+      if (!res.writableEnded && !res.destroyed) res.end();
+    });
+    stream.pipe(res);
     return;
   }
 
@@ -1430,7 +1510,7 @@ const server = http.createServer(async (req, res) => {
       saveLedger(ledger);
       return json(res, 200, { ok: true, ledger });
     } catch (e) {
-      return json(res, 400, { error: String(e.message || e) });
+      return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
   }
 
@@ -1484,7 +1564,7 @@ const server = http.createServer(async (req, res) => {
       if (added.length > 0) saveMemoryGraph(graph);
       return json(res, 200, { ok: true, entityName, added, totalObservations: entity.observations.length });
     } catch (e) {
-      return json(res, 400, { error: String(e.message || e) });
+      return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
   }
 
@@ -1506,7 +1586,7 @@ const server = http.createServer(async (req, res) => {
       }
       return json(res, 200, { ok: true, added: !exists, relation: { from, to, relationType } });
     } catch (e) {
-      return json(res, 400, { error: String(e.message || e) });
+      return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
   }
 
@@ -1589,19 +1669,24 @@ const server = http.createServer(async (req, res) => {
       wakeOutboxWaiters();
       return json(res, 200, { ok: true, item });
     } catch (e) {
-      return json(res, 400, { error: String(e.message || e) });
+      return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
   }
 
   if (req.method === 'GET' && url.pathname === '/jobs') {
-    const list = listRecentJobs(20).map(({ id, status, model, effort, prompt, startedAt, finishedAt, task_key, timedOut }) => ({
+    const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 20) || 20, 1), 100);
+    const list = listRecentJobs(limit).map(({ id, backend, status, model, effort, prompt, reply, error, startedAt, finishedAt, durationSec, task_key, timedOut }) => ({
       id,
+      backend: backend || 'agy',
       status,
       model,
       effort,
-      prompt: String(prompt || '').slice(0, 120),
+      prompt: String(prompt || '').slice(0, 160),
+      ...(reply ? { reply: String(reply).slice(0, 400) } : {}),
+      ...(error ? { error: String(error).slice(0, 300) } : {}),
       startedAt,
       finishedAt,
+      ...(durationSec != null ? { durationSec } : {}),
       ...(task_key ? { task_key } : {}),
       ...(timedOut ? { timedOut } : {})
     }));
@@ -1610,7 +1695,13 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'GET' && url.pathname.startsWith('/jobs/') && url.pathname.endsWith('/stream')) {
     const id = url.pathname.slice('/jobs/'.length, -'/stream'.length);
-    const job = jobs.get(id);
+    let job = jobs.get(id);
+    if (!job && /^[a-f0-9]{6,32}$/i.test(id)) {
+      const diskPath = path.join(JOBS_DIR, `${id}.json`);
+      if (fs.existsSync(diskPath)) {
+        try { job = JSON.parse(fs.readFileSync(diskPath, 'utf8')); } catch {}
+      }
+    }
     if (!job) return json(res, 404, { error: 'Job not found' });
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -1681,7 +1772,7 @@ const server = http.createServer(async (req, res) => {
       saveChatSessions(sessions);
       return json(res, 200, { ok: true, channel, reset: true, reply: '已重置直聊会话，下一条消息将开启新对话。' });
     } catch (e) {
-      return json(res, 400, { error: String(e.message || e) });
+      return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
   }
 
@@ -1742,8 +1833,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (Array.isArray(parsed.files) && parsed.files.length > 0) {
         const safeFiles = parsed.files
-          .map((f) => String(f || '').trim())
-          .filter((f) => f.startsWith(UPLOADS_DIR + '/') && !f.includes('..') && fs.existsSync(f));
+          .map((f) => resolveSafeUploadPath(f, false))
+          .filter(Boolean);
         if (safeFiles.length > 0) {
           const prefix = `[用户附件文件]\n${safeFiles.map((f) => `- ${f}`).join('\n')}\n请使用 read_file 查看上述附件后再回答。\n\n`;
           prompt = prefix + (prompt || '请查看以上附件内容。');
@@ -1764,10 +1855,15 @@ const server = http.createServer(async (req, res) => {
         return json(res, 400, { error: 'Invalid conversationId' });
       }
 
+      if (!parallel && browserQueue.length >= MAX_QUEUE_LENGTH) {
+        return json(res, 429, { error: `Queue full (max ${MAX_QUEUE_LENGTH})` });
+      }
+      if (parallel && activeParallelJobs >= MAX_PARALLEL_JOBS) {
+        return json(res, 429, { error: `Too many parallel jobs (max ${MAX_PARALLEL_JOBS})` });
+      }
+
       const safeAdapterFiles = Array.isArray(parsed.files)
-        ? parsed.files
-            .map((f) => String(f || '').trim())
-            .filter((f) => f.startsWith(UPLOADS_DIR + '/') && !f.includes('..') && fs.existsSync(f))
+        ? parsed.files.map((f) => resolveSafeUploadPath(f, false)).filter(Boolean)
         : [];
 
       const id = crypto.randomBytes(6).toString('hex');
@@ -1901,7 +1997,7 @@ const server = http.createServer(async (req, res) => {
         durationSec: job.durationSec || null
       });
     } catch (e) {
-      return json(res, 400, { error: String(e.message || e) });
+      return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
   }
 
@@ -2003,15 +2099,26 @@ const server = http.createServer(async (req, res) => {
         resolveDone = resolve;
       });
 
+      if (!parallel && browserQueue.length >= MAX_QUEUE_LENGTH) {
+        return json(res, 429, { error: `Queue full (max ${MAX_QUEUE_LENGTH})` });
+      }
+      if (parallel && activeParallelJobs >= MAX_PARALLEL_JOBS) {
+        return json(res, 429, { error: `Too many parallel jobs (max ${MAX_PARALLEL_JOBS})` });
+      }
       const runBackend = adapters.normalizeBackend(parsed.backend, DEFAULT_BACKEND);
       job.backend = runBackend;
+      if (runBackend !== 'agy' && args[0] === '-p' && typeof args[1] === 'string') {
+        job.prompt = args[1];
+      }
       const entry = { job, args, timeoutSec, resolveDone, isAdapter: runBackend !== 'agy' };
 
       if (parallel) {
+        activeParallelJobs++;
+        const releaseParallel = () => { activeParallelJobs = Math.max(0, activeParallelJobs - 1); };
         if (entry.isAdapter) {
-          executeAdapterEntry(entry, null);
+          executeAdapterEntry(entry, releaseParallel);
         } else {
-          executeJobEntry(entry, null);
+          executeJobEntry(entry, releaseParallel);
         }
       } else {
         browserQueue.push(entry);
@@ -2027,12 +2134,12 @@ const server = http.createServer(async (req, res) => {
 
       return json(res, 200, job);
     } catch (e) {
-      return json(res, 400, { error: String(e.message || e) });
+      return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
   }
 
   return json(res, 404, { error: 'Not found' });
-});
+}
 
 server.listen(PORT, HOST, () => {
   console.log(`muse-agy-bridge listening on http://${HOST}:${PORT} (timeout=${DEFAULT_JOB_TIMEOUT_SEC}s, warmIdle=${WARM_CHAT_IDLE_SEC}s, jobs=${JOBS_DIR}, ledgers=${LEDGERS_DIR})`);

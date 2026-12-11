@@ -1,14 +1,15 @@
 services:
   muse-agent-bridge:
     build: .
-    image: muse-agent-bridge:0.2.1
+    image: muse-agent-bridge:0.2.2
     container_name: muse-agent-bridge
     restart: unless-stopped
     env_file:
       - .env
     environment:
       BRIDGE_HOST: 0.0.0.0
-      BRIDGE_PORT: ${BRIDGE_PORT:-8787}
+      # Keep internal container port fixed at 8787 so host port mapping always matches
+      BRIDGE_PORT: 8787
       DATA_DIR: /app/data
       MEMORY_FILE: /app/data/memory.json
     ports:

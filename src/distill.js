@@ -3,7 +3,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFile } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const ENV_FILE = path.resolve(process.env.ENV_FILE || path.join(ROOT_DIR, '.env'));
@@ -85,7 +85,7 @@ function saveState(stateFile, state) {
     processedTranscriptTurnIds: (state.processedTranscriptTurnIds || []).slice(-500),
     lastRunSummary: state.lastRunSummary || null
   };
-  const tmp = stateFile + '.tmp';
+  const tmp = `${stateFile}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(trimmed, null, 2) + '\n', 'utf8');
   fs.renameSync(tmp, stateFile);
 }
@@ -107,7 +107,7 @@ function loadMemoryGraph(memoryFile) {
 function saveMemoryGraph(memoryFile, items) {
   ensureDir(path.dirname(memoryFile));
   const content = items.map(x => JSON.stringify(x)).join('\n') + '\n';
-  const tmp = memoryFile + '.tmp';
+  const tmp = `${memoryFile}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`;
   fs.writeFileSync(tmp, content, 'utf8');
   fs.renameSync(tmp, memoryFile);
 }
@@ -300,6 +300,14 @@ function containsSensitiveData(text) {
   return false;
 }
 
+function redactSensitiveData(text) {
+  return String(text || '')
+    .replace(/sk-[A-Za-z0-9_-]{12,}/g, '[REDACTED_KEY]')
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED_TOKEN]')
+    .replace(/((?:api[_\s-]?key|token|secret|password|密码|验证码|otp|私钥)\s*[:：=]\s*)\S+/gi, '$1[REDACTED]')
+    .replace(/\b\d{16,19}\b/g, '[REDACTED_NUMBER]');
+}
+
 async function callOpenAICompatible(cfg, systemPrompt, userPrompt) {
   const payload = {
     model: cfg.model,
@@ -338,12 +346,12 @@ function parseJsonPayload(raw) {
   const candidate = fence ? fence[1].trim() : cleaned;
   const start = candidate.indexOf('{');
   const end = candidate.lastIndexOf('}');
-  if (start === -1 || end === -1) return { additions: [] };
+  if (start === -1 || end === -1) return { valid: false, additions: [] };
   try {
     const parsed = JSON.parse(candidate.slice(start, end + 1));
-    if (Array.isArray(parsed.additions)) return parsed;
+    if (Array.isArray(parsed.additions)) return { valid: true, additions: parsed.additions };
   } catch {}
-  return { additions: [] };
+  return { valid: false, additions: [] };
 }
 
 async function runDistill(options = {}) {
@@ -363,7 +371,7 @@ async function runDistill(options = {}) {
     const transcriptTurns = collectRecentTranscriptTurns(cfg, state, lookbackHours);
     const turns = [...bridgeTurns, ...transcriptTurns]
       .sort((a, b) => a.ts - b.ts)
-      .slice(-cfg.maxTurns);
+      .slice(0, cfg.maxTurns);
 
     if (turns.length === 0) {
       return { ok: true, skipped: true, reason: 'no_new_turns', added: [] };
@@ -377,11 +385,11 @@ async function runDistill(options = {}) {
 
     const entityNames = entities.map(e => e.name);
     const existingSummary = entities.map(e => {
-      const obs = (e.observations || []).slice(-12).map(o => `  - ${o}`).join('\n');
+      const obs = (e.observations || []).slice(-12).map(o => `  - ${redactSensitiveData(o)}`).join('\n');
       return `[${e.name} (${e.entityType || 'Note'})]\n${obs}`;
     }).join('\n\n');
 
-    const convoText = turns.map((t, i) => `#${i + 1} [${t.localTime} | ${t.source}]\nUser: ${t.prompt}\nAssistant: ${t.reply}`).join('\n\n');
+    const convoText = turns.map((t, i) => `#${i + 1} [${t.localTime} | ${t.source}]\nUser: ${redactSensitiveData(t.prompt)}\nAssistant: ${redactSensitiveData(t.reply)}`).join('\n\n');
     const todayStr = formatOffsetDate(Date.now(), cfg.tzOffsetHours);
 
     const systemPrompt = `You are a long-term memory distiller. Extract only durable, high-value facts from recent conversations that are NOT already recorded in the existing memory graph.
@@ -400,7 +408,24 @@ Strict rules:
 
     const { content, usage } = await callOpenAICompatible(cfg, systemPrompt, userPrompt);
     const parsed = parseJsonPayload(content);
-    const validEntitySet = new Set(entityNames);
+    if (!parsed.valid) {
+      return {
+        ok: false,
+        dryRun,
+        reason,
+        model: cfg.model,
+        turnsScanned: turns.length,
+        error: 'Distill model returned invalid JSON; state watermark not advanced',
+        addedCount: 0,
+        added: [],
+        usage
+      };
+    }
+
+    // Re-read the latest memory graph from disk right before merging so concurrent updates are never clobbered
+    const latestGraph = loadMemoryGraph(cfg.memoryFile);
+    const latestEntities = latestGraph.filter(x => x.type === 'entity');
+    const validEntitySet = new Set(latestEntities.map(e => e.name));
 
     const added = [];
     for (const item of parsed.additions || []) {
@@ -411,7 +436,7 @@ Strict rules:
       if (!validEntitySet.has(entityName)) continue;
       if (containsSensitiveData(text)) continue;
 
-      const entity = entities.find(e => e.name === entityName);
+      const entity = latestEntities.find(e => e.name === entityName);
       if (!entity) continue;
       entity.observations = entity.observations || [];
       const duplicate = entity.observations.some(o => o === text || (text.length > 16 && o.includes(text.slice(11, 28))));
@@ -425,11 +450,12 @@ Strict rules:
 
     if (!dryRun) {
       if (added.length > 0) {
-        saveMemoryGraph(cfg.memoryFile, graph);
+        saveMemoryGraph(cfg.memoryFile, latestGraph);
         if (cfg.notifyBin && fs.existsSync(cfg.notifyBin)) {
           try {
             const summary = added.map(a => `[${a.entityName}] ${a.content}`).join('; ').slice(0, 260);
-            execFileSync(cfg.notifyBin, ['Memory Auto-Distilled', summary, 'info'], { timeout: 10000, stdio: 'ignore' });
+            const child = execFile(cfg.notifyBin, ['Memory Auto-Distilled', summary, 'info'], { timeout: 10000 }, () => {});
+            if (child && typeof child.unref === 'function') child.unref();
           } catch {}
         }
       }

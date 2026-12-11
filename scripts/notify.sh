@@ -1,58 +1,78 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+# Push a notification into Muse Agent Bridge outbox (/notify)
+# Usage: notify.sh [title] [message] [level] [source]
+set -eu
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+ROOT_DIR="$(dirname -- "$SCRIPT_DIR")"
+ENV_FILE="${ENV_FILE:-$ROOT_DIR/.env}"
 
-if [[ -f "${ROOT_DIR}/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "${ROOT_DIR}/.env"
-  set +a
-fi
+read_env_key() {
+  key="$1"
+  [ -f "$ENV_FILE" ] || return 0
+  awk -v k="$key" '
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    {
+      pos = index($0, "=")
+      if (pos > 0) {
+        lhs = substr($0, 1, pos - 1)
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", lhs)
+        if (lhs == k) {
+          val = substr($0, pos + 1)
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+          gsub(/^["\x27]|["\x27]$/, "", val)
+          print val
+          exit
+        }
+      }
+    }
+  ' "$ENV_FILE"
+}
 
-TITLE="${1:-}"
+BRIDGE_HOST="${BRIDGE_HOST:-$(read_env_key BRIDGE_HOST)}"
+BRIDGE_PORT="${BRIDGE_PORT:-$(read_env_key BRIDGE_PORT)}"
+BRIDGE_TOKEN="${BRIDGE_TOKEN:-$(read_env_key BRIDGE_TOKEN)}"
+NODE_NAME="${NODE_NAME:-$(read_env_key NODE_NAME)}"
+
+BRIDGE_HOST="${BRIDGE_HOST:-127.0.0.1}"
+BRIDGE_PORT="${BRIDGE_PORT:-8787}"
+NODE_NAME="${NODE_NAME:-agent-bridge}"
+
+TITLE="${1:-Agent Bridge Notification}"
 MESSAGE="${2:-}"
 LEVEL="${3:-info}"
+SOURCE="${4:-$NODE_NAME}"
 
-if [[ -z "$TITLE" && -z "$MESSAGE" ]]; then
-  echo "Usage: $0 <title> <message> [info|warn|alert]" >&2
+if [ -z "$MESSAGE" ]; then
+  echo "Usage: $0 [title] <message> [level] [source]" >&2
   exit 1
 fi
 
-HOST="${BRIDGE_HOST:-127.0.0.1}"
-PORT="${BRIDGE_PORT:-8787}"
-BRIDGE_URL="${BRIDGE_URL:-http://${HOST}:${PORT}}"
-TOKEN="${BRIDGE_TOKEN:-}"
-
-if [[ -z "$TOKEN" ]]; then
-  echo "Error: BRIDGE_TOKEN is not set (export it or define it in .env)" >&2
+if [ -z "$BRIDGE_TOKEN" ]; then
+  echo "Error: BRIDGE_TOKEN is not set." >&2
   exit 1
 fi
 
-node - "$BRIDGE_URL" "$TOKEN" "$TITLE" "$MESSAGE" "$LEVEL" <<'NODE'
-const [bridgeUrl, token, title, message, level] = process.argv.slice(2);
-const url = `${bridgeUrl.replace(/\/$/, '')}/notify`;
+export BRIDGE_HOST BRIDGE_PORT BRIDGE_TOKEN TITLE MESSAGE LEVEL SOURCE
 
-fetch(url, {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    'X-Token': token
-  },
-  body: JSON.stringify({ title, message, level }),
-  signal: AbortSignal.timeout(10000)
-})
-  .then(async (res) => {
-    const text = await res.text();
-    if (!res.ok) {
-      console.error(`HTTP ${res.status}: ${text}`);
-      process.exit(1);
-    }
-    console.log(text);
-  })
-  .catch((err) => {
-    console.error(err.message || String(err));
-    process.exit(1);
-  });
-NODE
+node -e '
+  const host = process.env.BRIDGE_HOST;
+  const port = process.env.BRIDGE_PORT;
+  const token = process.env.BRIDGE_TOKEN;
+  const payload = {
+    title: process.env.TITLE,
+    message: process.env.MESSAGE,
+    level: process.env.LEVEL,
+    source: process.env.SOURCE
+  };
+  fetch(`http://${host}:${port}/notify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Token": token },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(8000)
+  }).then(async (r) => {
+    const t = await r.text();
+    if (!r.ok) { console.error(t); process.exit(1); }
+    console.log(t);
+  }).catch((e) => { console.error(e.message || e); process.exit(1); });
+'
