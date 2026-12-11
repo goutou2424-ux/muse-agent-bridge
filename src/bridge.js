@@ -1048,6 +1048,7 @@ function executeWarmChatEntry(entry, onReleased) {
         status: job.status,
         conversationId: job.conversationId || null,
         reply: job.reply || '',
+        ...(job.contextTokens ? { contextTokens: job.contextTokens, contextLimit: CONTEXT_LIMIT_TOKENS } : {}),
         error: job.error || ''
       });
       closeJobStreamListeners(job.id);
@@ -1154,6 +1155,11 @@ function executeAdapterEntry(entry, onComplete) {
     job.output = job.reply;
     job.steps = res.steps || job.steps || [];
     job.usage = res.usage || null;
+    if (res.usage && !job.contextTokens) {
+      const u = res.usage;
+      const ctxTok = Number(u.input_tokens) || Number(u.total_tokens) || 0;
+      if (ctxTok > 0) job.contextTokens = ctxTok;
+    }
     job.durationSec = res.durationSec || null;
     if (res.conversationId) {
       job.conversationId = res.conversationId;
@@ -1179,6 +1185,7 @@ function executeAdapterEntry(entry, onComplete) {
       conversationId: job.conversationId || null,
       reply: job.reply,
       usage: job.usage,
+      ...(job.contextTokens ? { contextTokens: job.contextTokens, contextLimit: CONTEXT_LIMIT_TOKENS } : {}),
       durationSec: job.durationSec,
       steps: job.steps
     });
@@ -1407,7 +1414,7 @@ async function handleRequest(req, res) {
     const cdpOk = await checkChromeCdp();
     return json(res, 200, {
       ok: true,
-      version: '0.2.4',
+      version: '0.2.5',
       node: NODE_NAME,
       defaultBackend: DEFAULT_BACKEND,
       ui: '/ui',
@@ -1750,7 +1757,7 @@ async function handleRequest(req, res) {
     if (filterCh) {
       rawList = rawList.filter((j) => (j.chatChannel || (j.isChat ? 'web-ui' : '')) === filterCh).slice(0, limit);
     }
-    const list = rawList.map(({ id, backend, chatChannel, status, model, effort, prompt, reply, error, startedAt, finishedAt, durationSec, task_key, timedOut }) => ({
+    const list = rawList.map(({ id, backend, chatChannel, status, model, effort, prompt, reply, error, startedAt, finishedAt, durationSec, task_key, timedOut, contextTokens, usage, steps }) => ({
       ...(chatChannel ? { chatChannel: String(chatChannel).slice(0, 64) } : {}),
       id,
       backend: backend || 'agy',
@@ -1763,6 +1770,9 @@ async function handleRequest(req, res) {
       startedAt,
       finishedAt,
       ...(durationSec != null ? { durationSec } : {}),
+      ...(contextTokens ? { contextTokens, contextLimit: CONTEXT_LIMIT_TOKENS } : {}),
+      ...(usage ? { usage } : {}),
+      ...(full && Array.isArray(steps) && steps.length ? { steps: steps.slice(-20) } : {}),
       ...(task_key ? { task_key } : {}),
       ...(timedOut ? { timedOut } : {})
     }));
@@ -2045,6 +2055,7 @@ async function handleRequest(req, res) {
             status: job.status,
             conversationId: job.conversationId || null,
             reply: job.reply || '',
+            ...(job.contextTokens ? { contextTokens: job.contextTokens, contextLimit: CONTEXT_LIMIT_TOKENS } : {}),
             error: job.error || '',
             steps: job.steps || []
           });

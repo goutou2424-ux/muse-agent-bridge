@@ -1,7 +1,7 @@
 services:
   muse-agent-bridge:
     build: .
-    image: muse-agent-bridge:0.2.4
+    image: muse-agent-bridge:0.2.5
     container_name: muse-agent-bridge
     restart: unless-stopped
     env_file:
