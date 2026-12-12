@@ -1,0 +1,62 @@
+# Changelog
+
+All notable changes to `muse-agent-bridge` are documented here.
+
+## [v0.3.1] - 2026-12-12
+
+### Added
+- **Opt-in Codex CLI Session Distillation (`src/codex-turns.js`)**: Automatically extracts durable facts from `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (`CODEX_DISTILL_ENABLED=true`).
+- **Dual Trigger Support**: Runs alongside regular distillation on warm session reset (`/new`), idle timeout, `POST /memory/distill`, or standalone cron via `node src/distill.js --codex-only`.
+- **Configurable Codex Env Vars**: Added `CODEX_DISTILL_ENABLED`, `CODEX_SESSIONS_DIR` (with `~/` expansion), `CODEX_DISTILL_STATE_FILE`, and `CODEX_DISTILL_SINCE`.
+
+### Security & Reliability
+- Defaulted Codex distillation to opt-in (`CODEX_DISTILL_ENABLED=false`) and enforced `lookbackHours` to prevent unexpected historical exports on upgrade.
+- Added full symlink and path-escape guards (`lstat` + `realpath` + `O_NOFOLLOW`) across session roots, subdirectories, and rollout files.
+- Added cross-process run lock (`distill-codex-state.json.run.lock`), atomic `wx` (`0600`) state writes, and overlap-window ID pruning.
+- Expanded sensitive-data redaction (URL credentials, explicit do-not-save prompts, PIN/token patterns) and sanitized Codex API error responses.
+- Preserved single-JSON CLI stdout format when running `node src/distill.js` without arguments.
+
+## [v0.3.0] - 2026-12-12
+
+### Added
+- Multi-agent review & `/compare` workflow in the Web Console.
+- Live plan & activity timeline, inline quota bar, dynamic model list, and responsive mobile drawer.
+- Additional security hardening across bridge routes and UI rendering.
+
+## [v0.2.5] - 2026-12-12
+
+### Added
+- Fullscreen chat layout, titled conversation sidebar, context compaction, `Ctrl+K` command palette, `@memory` mentions, and settings modal.
+
+## [v0.2.4] - 2026-12-11
+
+### Added
+- Realtime attachment preview, `POST /jobs/:id/cancel` job cancellation, multi-channel history, and slash commands.
+
+## [v0.2.3] - 2026-12-11
+
+### Added
+- Redesigned bilingual (EN/ZH) zero-dependency Web Console (`src/ui.html`) with dark/light theme switching, node ping display, Markdown code-block copy, attachment uploads (`POST /upload`), and one-click `+ Add Memory` / `Distill Now` controls.
+
+## [v0.2.2] - 2026-12-11
+
+### Security & Reliability
+- Full-repo audit hardening: reject placeholder `BRIDGE_TOKEN`, strip sensitive env vars from child processes, byte-accurate `readBody` limits (`413`), queue/parallel limits (`429`), symlink-safe `uploads` checks via `realpathSync`, file-locked memory re-read/merge before write, and POSIX `sh` `scripts/notify.sh`.
+
+## [v0.2.1] - 2026-12-11
+
+### Fixed
+- Fixed Codex CLI session resume flags (`-c sandbox_mode` and `--` prompt separator), Docker `127.0.0.1` binding + named volume, `SIGTERM` child cleanup, `timingSafeEqual` token check, `/ui` CSP headers, and distillation watermark handling.
+
+## [v0.2.0] - 2026-12-11
+
+### Added
+- Pluggable CLI agent adapters (`src/adapters/index.js`) supporting Antigravity (`agy`), OpenAI Codex CLI (`codex`), and Claude Code (`claude-code`) with `GET /backends`.
+- SSE streaming progress on `POST /chat` and `GET /jobs/:id/stream`.
+- Multi-device `transcript.jsonl` distillation (`TRANSCRIPT_DIRS`).
+- Built-in zero-dependency Web Console (`GET /ui`) and `Dockerfile` / `docker-compose.yml`.
+
+## [v0.1.0] - 2026-12-06
+
+### Added
+- Initial open-source release: single-process HTTP bridge, warm `stream-json` sessions, step-level task ledger (`src/ledger-cli.js`), shared MCP memory JSONL endpoints, outbox long-polling, and automated low-cost memory distillation.

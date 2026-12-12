@@ -2,30 +2,42 @@
 
 # Muse Agent Bridge
 
-**Zero-dependency HTTP bridge, task ledger, and auto-distilled shared MCP memory for CLI AI agents.**
+**Zero-dependency HTTP/SSE bridge, bilingual Web Console, task ledger, and auto-distilled shared MCP memory for CLI AI agents.**
 
+[![Release](https://img.shields.io/github/v/release/goutou2424-ux/muse-agent-bridge?color=2563eb)](https://github.com/goutou2424-ux/muse-agent-bridge/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](package.json)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen.svg)](package.json)
 [![GitHub Stars](https://img.shields.io/github/stars/goutou2424-ux/muse-agent-bridge?style=social)](https://github.com/goutou2424-ux/muse-agent-bridge/stargazers)
 
-**English** | [简体中文](README_CN.md)
+**English** | [简体中文](README_CN.md) | [Changelog](CHANGELOG.md)
 
 </div>
 
 ---
 
+## Preview
+
+<p align="center">
+  <img src="docs/images/ui-console-dark.png" alt="Muse Agent Bridge Web Console (Dark Mode)" width="100%" />
+</p>
+<p align="center">
+  <img src="docs/images/ui-memory-light.png" alt="Shared MCP Memory Graph (Light Mode)" width="100%" />
+</p>
+
+---
+
 ## Why `muse-agent-bridge`?
 
-Most terminal AI agents (Antigravity CLI, Claude Code, Codex CLI) live inside a local shell with isolated sessions, while existing memory stacks require heavy databases (Docker + Neo4j / Postgres / vector stores).
+Most CLI AI agents (**Antigravity CLI**, **OpenAI Codex CLI**, **Claude Code**) stay confined to a local terminal with isolated sessions, while existing memory platforms often require Docker + vector/graph databases.
 
-`muse-agent-bridge` gives you a **single-process, zero-npm-dependency** Node.js backbone that turns your CLI agent into a stateful, multi-client service with shared long-term memory:
+`muse-agent-bridge` is a **single-process, zero-npm-dependency** Node.js backbone that turns your local CLI agents into a stateful HTTP/SSE service with a built-in Web Console and shared long-term memory:
 
-| Solution | Dependencies & Infra | Cross-Client Bridge | Crash-Safe Resume (Ledger) | Auto Memory Distillation |
+| Solution | Dependencies & Infra | Multi-Backend & Web UI | Crash-Safe Resume (Ledger) | Auto Memory Distillation |
 | :--- | :--- | :---: | :---: | :---: |
 | Mem0 / Graphiti / OpenMemory | Docker + Vector/Graph DB | ❌ | ❌ | ✅ |
-| Telegram-only CLI Bridges | Tied to Telegram / tmux | ✅ (Telegram only) | ❌ | ❌ |
-| **`muse-agent-bridge`** | **Pure Node 18+, 0 deps** | ✅ (**Generic HTTP + Outbox**) | ✅ (**Step-level Idempotency**) | ✅ (**Any cheap OpenAI-compatible LLM**) |
+| Telegram-only CLI Bridges | Tied to Telegram / tmux | ❌ | ❌ | ❌ |
+| **`muse-agent-bridge`** | **Pure Node 18+, 0 deps** | ✅ (**`agy` / `codex` / `claude-code` + `/ui`**) | ✅ (**Step-level Idempotency**) | ✅ (**Any cheap OpenAI-compatible LLM**) |
 
 ---
 
@@ -33,12 +45,12 @@ Most terminal AI agents (Antigravity CLI, Claude Code, Codex CLI) live inside a 
 
 ```mermaid
 flowchart LR
-    Client["Mobile / Web Client\n(Meta Muse, App, Script)"] <-->|"HTTP (X-Token / Tailscale)\n/chat /run /memory /outbox"| Bridge["src/bridge.js\n• Warm Stream Sessions\n• Serial Queue & Timeout\n• Task Ledger Injector\n• Outbox Long-Poll"]
-    Bridge <--> Agent["CLI Agent (agy)\n+ MCP Tools / CDP"]
-    Bridge <--> Memory[("data/memory.json\n(MCP Memory JSONL)")]
-    Agent <--> Memory
-    Bridge -->|"on reset / idle / cron"| Distill["src/distill.js\n(Low-Cost OpenAI-Compatible LLM)"]
-    Distill -->|"dedup + PII filter"| Memory
+    Client["Web Console (/ui)<br/>Mobile App / Scripts"] <-->|"HTTP + SSE (X-Token / Tailscale)<br/>/chat /run /memory /jobs /outbox"| Bridge["src/bridge.js<br/>• Warm Stream Sessions<br/>• Serial Queue & Cancel<br/>• Task Ledger & Uploads"]
+    Bridge <--> Adapters["src/adapters/<br/>Antigravity · Codex · Claude Code"]
+    Bridge <--> Memory[("data/memory.json<br/>(MCP Memory JSONL)")]
+    Adapters <--> Memory
+    Bridge -->|"on reset / idle / cron"| Distill["src/distill.js + src/codex-turns.js<br/>(Low-Cost OpenAI-Compatible LLM)"]
+    Distill -->|"file-locked dedup + redaction"| Memory
     Distill -->|"notify"| Bridge
 ```
 
@@ -46,12 +58,16 @@ flowchart LR
 
 ## Key Features
 
-- **Zero npm Dependencies**: Runs on pure Node.js 18+ built-in modules. Clone, configure `.env`, and start in 30 seconds.
-- **Warm Stream Sessions**: Keeps per-channel `stream-json` workers alive to eliminate cold-start latency, with automatic idle reaping.
-- **Task Ledger & Safe Resume (`src/ledger-cli.js`)**: Tracks step status, artifacts, and idempotency rules (`safe_retry` / `verify_before_retry` / `once_only`) so long-running jobs can resume safely without repeating side-effect actions.
-- **Shared MCP Memory Graph**: Reads and writes `@modelcontextprotocol/server-memory` JSONL directly, letting mobile assistants and CLI agents share one unified knowledge graph.
-- **Automated Low-Cost Memory Distillation (`src/distill.js`)**: Triggered on session `reset`, idle timeout, or daily cron. Sends recent `/chat` turns to any fast, cheap OpenAI-compatible model to extract durable facts—with built-in regex guardrails against API keys, passwords, OTPs, and card numbers.
-- **Outbox Long-Polling**: Push notifications via `POST /notify` (or `scripts/notify.sh`) and pull them with zero polling waste via `GET /outbox?since=0&wait=30`.
+- **Zero npm Dependencies**: Runs on pure Node.js 18+ built-in modules. Clone, configure `.env`, and run.
+- **Pluggable CLI Backends (`src/adapters/`)**: Switch between **Antigravity (`agy`)**, **OpenAI Codex CLI (`codex`)**, and **Claude Code (`claude-code`)** per request or from the UI (`GET /backends`).
+- **Built-in Bilingual Web Console (`GET /ui`)**: Dark/light themes, multi-channel sidebar, `Ctrl+K` command palette, `@memory` mentions, `/compare` multi-agent review, live SSE activity timeline, attachment upload/preview, and one-click memory distillation.
+- **Warm Stream Sessions & Safe Cancellation**: Reuses per-channel warm workers to avoid cold starts, with idle reaping and `POST /jobs/:id/cancel`.
+- **Task Ledger & Crash-Safe Resume (`src/ledger-cli.js`)**: Tracks step status, artifacts, and idempotency rules (`safe_retry` / `verify_before_retry` / `once_only`) so multi-step jobs can resume safely.
+- **Shared MCP Memory Graph**: Reads and writes `@modelcontextprotocol/server-memory` JSONL directly under a cross-process file lock.
+- **Automated Low-Cost Memory Distillation (`src/distill.js`)**:
+  - Distills bridge chats, multi-device `transcript.jsonl` (`TRANSCRIPT_DIRS`), and opt-in **Codex CLI sessions** (`CODEX_DISTILL_ENABLED=true`, `src/codex-turns.js`).
+  - Built-in sensitive-data redaction, symlink protection (`lstat` + `realpath` + `O_NOFOLLOW`), and cross-process locking.
+- **Outbox Long-Polling**: Push alerts via `POST /notify` (or `scripts/notify.sh`) and pull them via `GET /outbox?since=0&wait=30`.
 
 ---
 
@@ -61,89 +77,104 @@ flowchart LR
 git clone https://github.com/goutou2424-ux/muse-agent-bridge.git
 cd muse-agent-bridge
 cp .env.example .env
-```
-
-Set a strong `BRIDGE_TOKEN` in `.env` (e.g. `openssl rand -hex 24`), then start the bridge:
-
-```bash
+# Edit .env: set a strong BRIDGE_TOKEN (e.g. `openssl rand -hex 24`),
+# choose AGENT_BACKEND (agy | codex | claude-code), and optionally set DISTILL_API_KEY
 npm start
 ```
 
-Verify health (`/health` requires no token):
+Open **`http://127.0.0.1:8787/ui`** in your browser and connect with your `BRIDGE_TOKEN`.
+
+Quick API check:
 
 ```bash
+# 1. Health & available CLI backends
 curl http://127.0.0.1:8787/health
-```
+curl -H "X-Token: $BRIDGE_TOKEN" http://127.0.0.1:8787/backends
 
-Seed an entity in the shared memory graph and test distillation (`dry-run`):
-
-```bash
+# 2. Write an observation into shared MCP memory
 curl -X POST http://127.0.0.1:8787/memory/observe \
   -H "X-Token: $BRIDGE_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"entityName":"User_Preferences","entityType":"Profile","observations":["2026-01-01: Prefers concise answers"]}'
+  -d '{"entityName":"User_Profile","entityType":"Person","observations":["2026-12-12: Prefers concise replies."]}'
 
+# 3. Run a dry-run memory distillation
 npm run distill:dry
+```
+
+### Docker Compose
+
+```bash
+cp .env.example .env
+# Set a strong random BRIDGE_TOKEN in .env first
+docker compose up -d
+```
+
+> By default `docker-compose.yml` binds `127.0.0.1:8787` and stores state in a named volume. The minimal Node image does not bundle `agy`/`codex`/`claude` binaries—mount host binaries/credentials or extend `Dockerfile` if invoking CLIs inside the container.
+
+---
+
+## Optional: Codex CLI Session Distillation
+
+Set in `.env` (opt-in by default):
+
+```env
+CODEX_DISTILL_ENABLED=true
+# CODEX_SESSIONS_DIR=~/.codex/sessions
+# CODEX_DISTILL_SINCE=2026-12-12T00:00:00Z
+```
+
+Run standalone or via cron:
+
+```bash
+# Manual Codex-only distillation
+node src/distill.js --codex-only
+
+# Example cron: every 30 minutes (exits immediately with 0 API calls when idle)
+*/30 * * * * /usr/bin/node /path/to/muse-agent-bridge/src/distill.js --codex-only >> /path/to/distill.log 2>&1
 ```
 
 ---
 
-## HTTP API Reference
-
 <details>
-<summary>Click to expand all endpoints (all routes except <code>/health</code> require <code>X-Token</code> or <code>Authorization: Bearer</code>)</summary>
+<summary><b>HTTP API Reference (Click to expand)</b></summary>
 
-| Method & Path | Description |
-| :--- | :--- |
-| `GET /health` | Node health check and optional Chrome CDP probe |
-| `POST /chat` | Interactive chat (`channel`, `files`, `model`, `effort`, `reset`) |
-| `GET /chat/session?channel=...` | Inspect active warm session state |
-| `POST /chat/reset` | Reset warm session for a channel (triggers async distillation) |
-| `POST /run` | Submit queued long-running job (`task_key` / `resume` with Ledger) |
-| `GET /jobs` / `GET /jobs/:id` | List recent jobs or fetch full job result |
-| `GET /queue` | Inspect currently running and queued jobs |
-| `POST /upload` / `GET /uploads/:name` | Upload Base64 files/images and serve attachments |
-| `GET /ledgers` / `GET /ledgers/:task_key` / `POST /ledgers/:task_key` | Read or update task ledger steps and artifacts |
-| `GET /memory?q=...` | Query shared MCP memory graph |
-| `POST /memory/observe` / `POST /memory/relation` | Append observations or relations to memory graph |
-| `POST /memory/distill` | Manually trigger memory distillation (`{"dryRun": true, "lookbackHours": 24}`) |
-| `GET /outbox?since=0&wait=30` | Long-poll outbound notifications |
-| `POST /notify` | Push notification to outbox (CLI wrapper: `./scripts/notify.sh`) |
-| `GET /models` / `GET /quota` / `GET /usage` | Query backend models and quota usage |
+All endpoints except `/health` and `/ui` require `X-Token: <BRIDGE_TOKEN>` or `Authorization: Bearer <BRIDGE_TOKEN>`.
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/ui` | Built-in bilingual Web Console |
+| `GET` | `/health` | Node status, queue summary, optional Chrome CDP check |
+| `GET` | `/backends` | Available CLI adapters (`agy`, `codex`, `claude-code`) |
+| `GET` | `/models` | Available models for the active backend |
+| `GET` | `/quota`, `/usage` | Cached agent quota / usage snapshot |
+| `POST` | `/chat` | Interactive chat (warm session, optional SSE streaming, attachments) |
+| `GET` | `/chat/session` | Inspect warm session state per channel |
+| `POST` | `/chat/reset` | Reset warm session and trigger auto-distillation |
+| `POST` | `/run` | Queue an async background job (supports `task_key` & ledger resume) |
+| `GET` | `/jobs`, `/jobs/:id` | List or inspect stored jobs |
+| `GET` | `/jobs/:id/stream` | Subscribe to live SSE job events |
+| `POST` | `/jobs/:id/cancel` | Cancel a queued or running job |
+| `GET` | `/queue` | Current serial/parallel queue state |
+| `POST` | `/upload` | Upload attachment for `/chat` |
+| `GET` | `/uploads/:name` | Download uploaded attachment (symlink-safe) |
+| `GET` | `/memory?q=` | Query shared MCP memory graph |
+| `POST` | `/memory/observe` | Append observations to an entity |
+| `POST` | `/memory/relation` | Add a relation between entities |
+| `POST` | `/memory/distill` | Trigger memory distillation (`dryRun`, `lookbackHours`, `codexOnly`, `includeCodex`) |
+| `GET` | `/ledgers`, `/ledgers/:key` | Inspect task ledgers |
+| `POST`/`PATCH` | `/ledgers/:key` | Create or update task ledger steps |
+| `POST` | `/notify` | Push a notification into the outbox |
+| `GET` | `/outbox?since=0&wait=30` | Long-poll notifications |
 
 </details>
 
 ---
 
-## Production & Security
+## Security Practices
 
-- **Deployment templates**: [systemd service](examples/systemd/muse-agent-bridge.service.example) · [daily fallback cron](examples/crontab.example) · [MCP config](examples/mcp_config.example.json)
-- **Network**: Bind `BRIDGE_HOST` to `127.0.0.1` or a private **Tailscale / WireGuard** IP—avoid exposing plain HTTP to the public internet.
-- **Secrets**: `.env` and `data/` are excluded via `.gitignore`. `src/bridge.js` refuses to start if `BRIDGE_TOKEN` is unset.
-
----
-
-## What's New in v0.2.0
-
-- **Pluggable CLI Backends (`src/adapters/index.js`)**: Switch between Antigravity CLI (`agy`), **OpenAI Codex CLI** (`codex`), and **Claude Code** (`claude-code`) globally via `AGENT_BACKEND` or per request via `"backend"` in `POST /chat` and `POST /run`. Check installation & versions at `GET /backends`.
-- **Live SSE Streaming**: Pass `"stream": true` to `POST /chat` or subscribe to `GET /jobs/:id/stream` for real-time `init`, `progress`, `delta`, and `done` events.
-- **Zero-Dependency Web UI (`GET /ui`)**: Built-in single-page console to inspect backends, chat over SSE, monitor jobs/outbox, and search the shared MCP memory graph.
-- **Multi-Source Memory Distillation**: Configure `TRANSCRIPT_DIRS` in `.env` to distill synced desktop/CLI `transcript.jsonl` files alongside bridge jobs.
-- **Docker Compose Deployment**: Run `cp .env.example .env && # set a strong BRIDGE_TOKEN in .env
-docker compose up -d` (binds `127.0.0.1` by default; note that the minimal Node image does not bundle `agy`/`codex`/`claude` CLIs—mount host binaries or extend the Dockerfile if you invoke CLI backends inside the container).
-
----
-
-## Roadmap
-
-- [x] Antigravity CLI (`agy`) warm stream-json bridge & serial task queue
-- [x] Step-level Task Ledger (`ledger-cli.js`) with idempotency policies
-- [x] Shared MCP memory graph + OpenAI-compatible auto-distillation
-- [x] Pluggable backend adapters for **OpenAI Codex CLI** and **Claude Code** (`GET /backends`, `backend: "agy" | "codex" | "claude-code"`)
-- [x] Real-time **SSE streaming** (`POST /chat` with `stream: true`, `GET /jobs/:id/stream`) & readable fallback error replies
-- [x] Multi-device `transcript.jsonl` memory distillation (`TRANSCRIPT_DIRS`)
-- [x] Optional zero-dependency **Web UI Console** (`GET /ui`) for backends, live SSE chat, jobs, outbox, and memory graph browsing
-- [x] Ready-to-use `Dockerfile` & one-line `docker compose up -d` setup
+- **Network**: Bind `BRIDGE_HOST` to `127.0.0.1` or a private **Tailscale / WireGuard** IP; never expose plain HTTP directly to the public internet.
+- **Secrets**: Keep `.env` out of Git (`.gitignore` already covers it), use a strong random `BRIDGE_TOKEN`, and run `gitleaks` before publishing forks or modifications.
+- **Distillation Guardrails**: Both regular and Codex distillers strip sensitive env vars from child processes, reject symlink traversal, and filter API keys, passwords, OTPs, URL credentials, and explicit do-not-save instructions.
 
 ---
 
