@@ -135,6 +135,7 @@ function runCodexTurn(opts) {
     env = process.env,
     config = {},
     onProgress,
+    onPlan,
     onDelta,
     onSpawn
   } = opts;
@@ -200,19 +201,40 @@ function runCodexTurn(opts) {
     let usage = null;
     const steps = [];
     let timedOut = false;
+    let protocolError = false;
+    const MAX_LINE_BUF = 512 * 1024;
+    const MAX_STDERR = 32 * 1024;
+    const MAX_REPLY = 512 * 1024;
+    const MAX_STEPS = 100;
+    const appendStderr = (s) => {
+      if (!s || stderrText.length >= MAX_STDERR) return;
+      stderrText += String(s).slice(0, MAX_STDERR - stderrText.length);
+    };
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
 
     const timer = setTimeout(() => {
       timedOut = true;
       killChildTree(child);
     }, Math.max(10, Number(timeoutSec) || 900) * 1000);
 
-    const recordStep = (label, detail = '') => {
+    const recordStep = (label, detail = '', extra = {}) => {
       const step = {
         at: new Date().toISOString(),
         label,
-        detail: String(detail || '').slice(0, 200)
+        detail: String(detail || '').slice(0, 260),
+        ...extra
       };
+      if (step.id) {
+        const idx = steps.findIndex((s) => s && s.id === step.id);
+        if (idx !== -1) {
+          steps[idx] = { ...steps[idx], ...step };
+          if (typeof onProgress === 'function') onProgress(steps[idx], steps);
+          return;
+        }
+      }
       steps.push(step);
+      if (steps.length > MAX_STEPS) steps.shift();
       if (typeof onProgress === 'function') {
         onProgress(step, steps);
       }
@@ -230,27 +252,47 @@ function runCodexTurn(opts) {
 
       if (ev.type === 'thread.started' && ev.thread_id) {
         threadId = ev.thread_id;
-        recordStep('codex.thread', `thread=${threadId}`);
+        recordStep('codex.thread', `thread=${threadId}`, { id: 'codex-thread', kind: 'think', target: 'Codex Session', state: 'done' });
       } else if (ev.type === 'turn.started') {
-        recordStep('codex.turn', 'Thinking...');
+        recordStep('codex.turn', 'Thinking...', { id: 'codex-turn', kind: 'think', target: 'Thinking...', state: 'running' });
       } else if (ev.type === 'item.started' && ev.item) {
         const t = ev.item.type || 'item';
+        const iid = ev.item.id ? `codex-${ev.item.id}` : undefined;
         if (t === 'command_execution') {
-          recordStep('codex.command', ev.item.command || 'Running shell command');
+          const cmd = String(ev.item.command || 'Running shell command');
+          recordStep('codex.command', cmd, { id: iid, kind: 'command', target: cmd.slice(0, 72), state: 'running' });
         } else if (t === 'mcp_tool_call') {
-          recordStep('codex.mcp', `${ev.item.server || 'mcp'}.${ev.item.tool || 'call'}`);
+          const nm = `${ev.item.server || 'mcp'}.${ev.item.tool || 'call'}`;
+          recordStep('codex.mcp', nm, { id: iid, kind: 'mcp', target: nm, state: 'running' });
+        } else if (t === 'file_change') {
+          const fp = String(ev.item.path || ev.item.file || 'file');
+          recordStep('codex.edit', fp, { id: iid, kind: 'edit', target: path.basename(fp) || fp, state: 'running' });
         } else if (t === 'reasoning') {
-          recordStep('codex.reasoning', 'Reasoning...');
+          recordStep('codex.reasoning', 'Reasoning...', { id: iid, kind: 'think', target: 'Reasoning...', state: 'running' });
         }
       } else if (ev.type === 'item.completed' && ev.item) {
         const t = ev.item.type || '';
+        const iid = ev.item.id ? `codex-${ev.item.id}` : undefined;
         if (t === 'agent_message' && typeof ev.item.text === 'string') {
-          finalReply = ev.item.text;
+          finalReply = ev.item.text.slice(0, MAX_REPLY);
           if (typeof onDelta === 'function') onDelta(finalReply);
+        } else if (t === 'todo_list' && Array.isArray(ev.item.items)) {
+          const planSteps = ev.item.items.slice(0, 20).filter((it) => it && typeof it === 'object').map((it) => ({
+            title: String(it.text || it.title || '').slice(0, 120),
+            status: it.completed ? 'done' : (it.status === 'in_progress' ? 'in_progress' : 'pending')
+          })).filter((s) => s.title);
+          if (typeof onPlan === 'function') onPlan(planSteps, '');
         } else if (t === 'command_execution') {
-          recordStep('codex.command.done', `${ev.item.command || ''} (exit=${ev.item.exit_code ?? '?'})`);
+          const cmd = String(ev.item.command || '');
+          recordStep('codex.command.done', `${cmd} (exit=${ev.item.exit_code ?? '?'})`, { id: iid, kind: 'command', target: cmd.slice(0, 72) || 'shell command', state: ev.item.exit_code === 0 ? 'done' : 'error' });
+        } else if (t === 'file_change') {
+          const fp = String(ev.item.path || ev.item.file || 'file');
+          recordStep('codex.edit.done', fp, { id: iid, kind: 'edit', target: path.basename(fp) || fp, state: 'done' });
         } else if (t === 'mcp_tool_call') {
-          recordStep('codex.mcp.done', `${ev.item.server || 'mcp'}.${ev.item.tool || 'call'}`);
+          const nm = `${ev.item.server || 'mcp'}.${ev.item.tool || 'call'}`;
+          recordStep('codex.mcp.done', nm, { id: iid, kind: 'mcp', target: nm, state: 'done' });
+        } else if (t === 'reasoning') {
+          recordStep('codex.reasoning', String(ev.item.text || 'Reasoning complete').slice(0, 140), { id: iid, kind: 'think', target: 'Reasoning', state: 'done' });
         }
       } else if (ev.type === 'turn.completed' && ev.usage) {
         usage = {
@@ -260,23 +302,27 @@ function runCodexTurn(opts) {
           reasoning_output_tokens: ev.usage.reasoning_output_tokens || 0
         };
       } else if (ev.type === 'error' || ev.type === 'turn.failed') {
+        if (ev.type === 'turn.failed') protocolError = true;
         const msg = ev.message || (ev.error && ev.error.message) || JSON.stringify(ev);
-        stderrText += `\n${msg}`;
+        appendStderr(`\n${msg}`);
       }
     };
 
     child.stdout.on('data', (chunk) => {
-      stdoutBuf += chunk.toString('utf8');
+      stdoutBuf += chunk;
       let idx;
       while ((idx = stdoutBuf.indexOf('\n')) !== -1) {
         const line = stdoutBuf.slice(0, idx);
         stdoutBuf = stdoutBuf.slice(idx + 1);
         handleLine(line);
       }
+      if (stdoutBuf.length > MAX_LINE_BUF) {
+        stdoutBuf = stdoutBuf.slice(-MAX_LINE_BUF);
+      }
     });
 
     child.stderr.on('data', (chunk) => {
-      stderrText += chunk.toString('utf8');
+      appendStderr(chunk);
     });
 
     child.on('error', (err) => {
@@ -291,7 +337,7 @@ function runCodexTurn(opts) {
       if (timedOut) {
         return reject(Object.assign(new Error(`Codex timed out after ${timeoutSec}s`), { timedOut: true, steps, durationSec }));
       }
-      if (code !== 0) {
+      if (code !== 0 || protocolError) {
         return reject(Object.assign(new Error(stderrText.trim() || `Codex exited with code ${code}`), { code, steps, durationSec, partialReply: finalReply.trim() }));
       }
       resolve({
@@ -317,6 +363,7 @@ function runClaudeCodeTurn(opts) {
     env = process.env,
     config = {},
     onProgress,
+    onPlan,
     onDelta,
     onSpawn
   } = opts;
@@ -356,6 +403,16 @@ function runClaudeCodeTurn(opts) {
     const steps = [];
     let timedOut = false;
     let protocolError = false;
+    const MAX_LINE_BUF = 512 * 1024;
+    const MAX_STDERR = 32 * 1024;
+    const MAX_REPLY = 512 * 1024;
+    const MAX_STEPS = 100;
+    const appendStderr = (s) => {
+      if (!s || stderrText.length >= MAX_STDERR) return;
+      stderrText += String(s).slice(0, MAX_STDERR - stderrText.length);
+    };
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
 
     const timer = setTimeout(() => {
       timedOut = true;
@@ -365,6 +422,7 @@ function runClaudeCodeTurn(opts) {
     const recordStep = (label, detail = '') => {
       const step = { at: new Date().toISOString(), label, detail: String(detail || '').slice(0, 200) };
       steps.push(step);
+      if (steps.length > MAX_STEPS) steps.shift();
       if (typeof onProgress === 'function') onProgress(step, steps);
     };
 
@@ -384,40 +442,70 @@ function runClaudeCodeTurn(opts) {
       } else if (ev.type === 'assistant' && ev.message) {
         const text = extractTextFromClaudeContent(ev.message.content);
         if (text) {
-          finalReply = text;
+          finalReply = text.slice(0, MAX_REPLY);
           if (typeof onDelta === 'function') onDelta(finalReply);
         }
         if (Array.isArray(ev.message.content)) {
           for (const b of ev.message.content) {
             if (b && b.type === 'tool_use') {
-              recordStep('claude.tool', b.name || 'tool_use');
+              const inp = b.input || {};
+              if (b.name === 'TodoWrite' && Array.isArray(inp.todos) && typeof opts.onPlan === 'function') {
+                const planSteps = inp.todos.slice(0, 20).filter((it) => it && typeof it === 'object').map((it) => ({
+                  title: String(it.content || it.title || '').slice(0, 120),
+                  status: it.status === 'completed' ? 'done' : (it.status === 'in_progress' ? 'in_progress' : 'pending')
+                })).filter((s) => s.title);
+                opts.onPlan(planSteps, '');
+              } else {
+                const isRead = b.name === 'Read';
+                const isEdit = b.name === 'Edit' || b.name === 'Write';
+                const isCmd = b.name === 'Bash';
+                const kind = isRead ? 'read' : (isEdit ? 'edit' : (isCmd ? 'command' : 'tool'));
+                const target = (isRead || isEdit) ? (path.basename(String(inp.file_path || '')) || b.name) : (isCmd ? String(inp.description || inp.command || 'Bash').slice(0, 72) : (b.name || 'tool_use'));
+                const range = isRead && inp.offset != null ? `#L${inp.offset}${inp.limit ? '-' + (Number(inp.offset) + Number(inp.limit) - 1) : ''}` : '';
+                const step = {
+                  id: b.id ? `claude-${b.id}` : undefined,
+                  at: new Date().toISOString(),
+                  label: 'claude.tool',
+                  kind,
+                  target,
+                  range,
+                  detail: String(inp.command || inp.file_path || b.name || '').slice(0, 240),
+                  state: 'done'
+                };
+                steps.push(step);
+                if (steps.length > MAX_STEPS) steps.shift();
+                if (typeof onProgress === 'function') onProgress(step, steps);
+              }
             }
           }
         }
       } else if (ev.type === 'result') {
         if (typeof ev.result === 'string' && ev.result.trim()) {
-          finalReply = ev.result.trim();
+          finalReply = ev.result.trim().slice(0, MAX_REPLY);
         }
         if (ev.usage) usage = ev.usage;
         if (ev.is_error) {
           protocolError = true;
-          stderrText += `\n${ev.result || 'Claude Code returned an error'}`;
+          appendStderr(`\n${ev.result || 'Claude Code returned an error'}`);
         }
       }
     };
 
     child.stdout.on('data', (chunk) => {
-      stdoutBuf += chunk.toString('utf8');
+      stdoutBuf += chunk;
       let idx;
       while ((idx = stdoutBuf.indexOf('\n')) !== -1) {
         const line = stdoutBuf.slice(0, idx);
         stdoutBuf = stdoutBuf.slice(idx + 1);
         handleLine(line);
       }
+      if (stdoutBuf.length > MAX_LINE_BUF) {
+        stdoutBuf = stdoutBuf.slice(-MAX_LINE_BUF);
+      }
     });
 
     child.stderr.on('data', (chunk) => {
-      stderrText += chunk.toString('utf8');
+      appendStderr(chunk);
     });
 
     child.on('error', (err) => {

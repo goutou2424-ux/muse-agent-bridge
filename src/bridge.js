@@ -216,10 +216,9 @@ function cancelJobById(id) {
 }
 
 function safeTokenEqual(a, b) {
-  const bufA = Buffer.from(String(a || ''), 'utf8');
-  const bufB = Buffer.from(String(b || ''), 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+  const hashA = crypto.createHash('sha256').update(String(a || ''), 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(String(b || ''), 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
 }
 
 function writeSseEvent(res, event, data) {
@@ -596,19 +595,50 @@ function executeJobEntry(entry, onReleased) {
 
   let settled = false;
   let killGraceTimer = null;
+  let released = false;
+  const releaseOnce = () => {
+    if (released) return;
+    released = true;
+    if (onReleased) onReleased();
+  };
 
-  const child = spawn(AGY_BIN, args, {
-    cwd: AGY_WORKDIR,
-    env: AGY_ENV,
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe']
+  let child;
+  try {
+    child = spawn(AGY_BIN, args, {
+      cwd: AGY_WORKDIR,
+      env: AGY_ENV,
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+  } catch (spawnErr) {
+    job.status = 'error';
+    job.error = appendBounded(job.error, `[bridge] spawn failed: ${spawnErr && spawnErr.message ? spawnErr.message : spawnErr}\n`);
+    job.finishedAt = new Date().toISOString();
+    saveJob(job);
+    emitJobStreamEvent(job.id, 'done', { ok: false, jobId: job.id, backend: job.backend || 'agy', status: 'error', reply: '', error: job.error });
+    closeJobStreamListeners(job.id);
+    releaseOnce();
+    resolveDone(true);
+    return;
+  }
+
+  activeAdapterChildren.add(child);
+  activeJobCancellers.set(job.id, () => {
+    if (settled) return;
+    job.cancelled = true;
+    killProcessGroup(child.pid, 'SIGTERM');
+    if (!killGraceTimer) {
+      killGraceTimer = setTimeout(() => killProcessGroup(child.pid, 'SIGKILL'), 3000);
+      killGraceTimer.unref();
+    }
+    finalize('cancelled', null, false);
   });
 
   const finalize = (status, exitCode, timedOut = false) => {
     if (settled) return;
     settled = true;
     clearTimeout(timeoutTimer);
-    if (killGraceTimer) clearTimeout(killGraceTimer);
+    activeJobCancellers.delete(job.id);
 
     job.exitCode = exitCode;
     job.status = status;
@@ -640,18 +670,19 @@ function executeJobEntry(entry, onReleased) {
     saveJob(job);
     pruneOldJobs();
 
-    // Update ledger metadata if this job is tracked by a task_key
-    if (job.task_key) {
-      const ledger = loadLedger(job.task_key);
-      if (ledger) {
-        ledger.lastJobId = job.id;
-        ledger.lastRunStatus = timedOut ? 'timeout' : status;
-        if (timedOut && ledger.status === 'in_progress') {
-          ledger.status = 'partial';
+    try {
+      if (job.task_key) {
+        const ledger = loadLedger(job.task_key);
+        if (ledger) {
+          ledger.lastJobId = job.id;
+          ledger.lastRunStatus = timedOut ? 'timeout' : status;
+          if (timedOut && ledger.status === 'in_progress') {
+            ledger.status = 'partial';
+          }
+          saveLedger(ledger);
         }
-        saveLedger(ledger);
       }
-    }
+    } catch (_) {}
 
     emitJobStreamEvent(job.id, 'done', {
       ok: job.status === 'done',
@@ -662,7 +693,7 @@ function executeJobEntry(entry, onReleased) {
       error: job.error || ''
     });
     closeJobStreamListeners(job.id);
-    if (onReleased) onReleased();
+    releaseOnce();
     resolveDone(true);
   };
 
@@ -676,6 +707,7 @@ function executeJobEntry(entry, onReleased) {
     killGraceTimer = setTimeout(() => {
       killProcessGroup(child.pid, 'SIGKILL');
     }, 5000);
+    killGraceTimer.unref();
     finalize('error', null, true);
   }, timeoutSec * 1000);
 
@@ -687,6 +719,8 @@ function executeJobEntry(entry, onReleased) {
   });
 
   child.on('close', (code) => {
+    activeAdapterChildren.delete(child);
+    if (killGraceTimer) { clearTimeout(killGraceTimer); killGraceTimer = null; }
     finalize(code === 0 ? 'done' : 'error', code, false);
   });
 
@@ -802,8 +836,11 @@ function formatStatusFooter(contextTokens) {
 // Warm Persistent Chat Workers (agy stream-json, zero cold-start)
 // ============================================================
 const warmWorkers = new Map();
+const MAX_WARM_WORKERS = Math.max(1, Number(process.env.MAX_WARM_WORKERS || 4));
+const MAX_WARM_LINE_BUF = 512 * 1024;
 
-function destroyWarmWorker(channel, reason = 'destroy') {
+function destroyWarmWorker(channel, reason = 'destroy', opts = {}) {
+  const settleActive = opts.settleActive !== false;
   const w = warmWorkers.get(channel);
   if (!w) {
     if (runMemoryDistill && reason === 'reset') {
@@ -820,7 +857,7 @@ function destroyWarmWorker(channel, reason = 'destroy') {
     w.idleTimer = null;
   }
   const active = w.currentTurn;
-  if (active && !active.settled) {
+  if (settleActive && active && !active.settled) {
     active.finish('error', null, false, `[bridge] Warm worker closed (${reason})`);
   }
   try {
@@ -849,6 +886,86 @@ function scheduleWarmIdleCleanup(worker) {
   }, WARM_CHAT_IDLE_SEC * 1000);
 }
 
+function shortBasename(p) {
+  const s = String(p || '').trim();
+  if (!s) return '';
+  const parts = s.replace(/\\/g, '/').split('/').filter(Boolean);
+  return parts[parts.length - 1] || s;
+}
+
+function buildAgyToolStep(su) {
+  const name = String(su.tool_name || (su.tool_info && su.tool_info.name) || '').trim();
+  if (!name || name === 'update_steps' || name === 'update_focus') return null;
+  const params = (su.tool_info && su.tool_info.parameters) || {};
+  const output = su.tool_info && su.tool_info.output != null ? String(su.tool_info.output) : '';
+  const isDone = String(su.state || '').toUpperCase() === 'DONE';
+  const durationSec = typeof su.duration_seconds === 'number' ? Number(su.duration_seconds.toFixed(2)) : undefined;
+  const id = su.step_index != null ? `agy-${su.step_index}` : undefined;
+
+  let kind = 'tool';
+  let target = name;
+  let range = '';
+  let detail = '';
+
+  if (name === 'read_file' || name === 'view_file') {
+    kind = 'read';
+    const fp = params.Path || params.AbsolutePath || params.path || '';
+    target = shortBasename(fp) || fp || 'file';
+    const sLine = params.StartLine ?? params.start_line;
+    const eLine = params.EndLine ?? params.end_line;
+    if (sLine != null && eLine != null) range = `#L${sLine}-${eLine}`;
+    else if (sLine != null) range = `#L${sLine}`;
+    detail = output ? output.slice(0, 180) : fp;
+  } else if (['edit_file', 'write_file', 'write_to_file', 'replace_file_content', 'multi_replace_file_content', 'sed_file'].includes(name)) {
+    kind = 'edit';
+    const fp = params.Path || params.TargetFile || params.path || '';
+    target = shortBasename(fp) || fp || name;
+    detail = output ? output.slice(0, 180) : fp;
+  } else if (name === 'run_command') {
+    kind = 'command';
+    const summary = String(params.toolSummary || '').trim();
+    const cmd = String(params.CommandLine || params.command || '').trim();
+    target = summary || cmd.slice(0, 72) || 'shell command';
+    detail = cmd ? `${cmd.slice(0, 260)}${output ? '\n' + output.slice(0, 240) : ''}` : output.slice(0, 240);
+  } else if (['grep_search', 'find_by_name', 'search_web', 'list_dir'].includes(name)) {
+    kind = 'search';
+    target = String(params.Query || params.query || params.Pattern || params.DirectoryPath || name).slice(0, 72);
+    detail = output.slice(0, 180);
+  } else if (name === 'call_mcp_tool') {
+    kind = 'mcp';
+    target = `${params.ServerName || 'mcp'}.${params.ToolName || 'call'}`;
+    detail = output.slice(0, 180);
+  } else {
+    detail = output ? output.slice(0, 180) : JSON.stringify(params).slice(0, 140);
+  }
+
+  return {
+    ...(id ? { id } : {}),
+    at: new Date().toISOString(),
+    kind,
+    target: String(target).slice(0, 100),
+    range,
+    detail: String(detail || '').slice(0, 320),
+    state: isDone ? 'done' : 'running',
+    ...(durationSec != null ? { durationSec } : {}),
+    label: `agy.${kind}`,
+  };
+}
+
+function upsertJobStep(job, step) {
+  if (!Array.isArray(job.steps)) job.steps = [];
+  if (step.id) {
+    const idx = job.steps.findIndex((s) => s && s.id === step.id);
+    if (idx !== -1) {
+      job.steps[idx] = { ...job.steps[idx], ...step };
+      return job.steps[idx];
+    }
+  }
+  job.steps.push(step);
+  if (job.steps.length > 60) job.steps = job.steps.slice(-60);
+  return step;
+}
+
 function getOrCreateWarmWorker(channel, { conversationId, model, effort }) {
   const existing = warmWorkers.get(channel);
   if (existing && existing.alive && existing.child && !existing.child.killed && existing.child.exitCode === null) {
@@ -856,9 +973,24 @@ function getOrCreateWarmWorker(channel, { conversationId, model, effort }) {
     const modelMatch = existing.model === (model || '');
     const effortMatch = existing.effort === (effort || '');
     if (convMatch && modelMatch && effortMatch) {
+      existing.lastUsedAt = Date.now();
       return { worker: existing, reused: true };
     }
     destroyWarmWorker(channel, 'config-changed');
+  }
+
+  // Enforce MAX_WARM_WORKERS via LRU eviction of idle workers
+  while (warmWorkers.size >= MAX_WARM_WORKERS) {
+    let oldestKey = null;
+    let oldestAt = Infinity;
+    for (const [k, w] of warmWorkers.entries()) {
+      if (!w.busy && (w.lastUsedAt || 0) < oldestAt) {
+        oldestAt = w.lastUsedAt || 0;
+        oldestKey = k;
+      }
+    }
+    if (!oldestKey) break;
+    destroyWarmWorker(oldestKey, 'lru-evict');
   }
 
   const args = ['--mode', 'auto', '--input-format', 'stream-json', '--output-format', 'stream-json', '-p='];
@@ -885,11 +1017,15 @@ function getOrCreateWarmWorker(channel, { conversationId, model, effort }) {
     stdoutBuf: '',
     idleTimer: null,
     currentTurn: null,
+    lastUsedAt: Date.now(),
     createdAt: new Date().toISOString()
   };
 
+  if (child.stdin) child.stdin.on('error', () => {});
+  if (child.stdout) child.stdout.setEncoding('utf8');
+
   child.stdout.on('data', (d) => {
-    const chunk = d.toString();
+    const chunk = typeof d === 'string' ? d : d.toString('utf8');
     worker.stdoutBuf += chunk;
     let idx;
     while ((idx = worker.stdoutBuf.indexOf('\n')) >= 0) {
@@ -906,12 +1042,53 @@ function getOrCreateWarmWorker(channel, { conversationId, model, effort }) {
           if (worker.currentTurn) {
             worker.currentTurn.job.conversationId = obj.conversation_id;
           }
-        } else if (obj.event === 'step_update' && obj.step_update && obj.step_update.usage) {
-          const u = obj.step_update.usage;
-          const ctxTok = (Number(u.input_tokens) || 0) + (Number(u.cache_read_tokens) || 0);
-          if (ctxTok > 0) {
-            worker.lastContextTokens = ctxTok;
-            if (worker.currentTurn) worker.currentTurn.job.contextTokens = ctxTok;
+        } else if (obj.event === 'step_update' && obj.step_update) {
+          const su = obj.step_update;
+          if (su.usage) {
+            const u = su.usage;
+            const ctxTok = (Number(u.input_tokens) || 0) + (Number(u.cache_read_tokens) || 0);
+            if (ctxTok > 0) {
+              worker.lastContextTokens = ctxTok;
+              if (worker.currentTurn) worker.currentTurn.job.contextTokens = ctxTok;
+            }
+          }
+          const turn = worker.currentTurn;
+          if (turn && !turn.settled) {
+            const job = turn.job;
+            if (su.step_type === 'tool') {
+              const tName = String(su.tool_name || (su.tool_info && su.tool_info.name) || '');
+              const params = (su.tool_info && su.tool_info.parameters) || {};
+              if (tName === 'update_steps' && Array.isArray(params.steps)) {
+                const cleanSteps = params.steps.slice(0, 20).map((s) => ({
+                  title: String((s && s.title) || '').slice(0, 120),
+                  status: ['done', 'in_progress', 'pending', 'skipped', 'failed'].includes(s && s.status) ? s.status : 'pending'
+                })).filter((s) => s.title);
+                if (cleanSteps.length) {
+                  job.planSteps = cleanSteps;
+                  emitJobStreamEvent(job.id, 'plan', { jobId: job.id, backend: 'agy', steps: cleanSteps, focus: job.focus || '' });
+                }
+              } else if (tName === 'update_focus' && params.focus) {
+                job.focus = String(params.focus).slice(0, 140);
+                emitJobStreamEvent(job.id, 'plan', { jobId: job.id, backend: 'agy', steps: job.planSteps || [], focus: job.focus });
+              } else {
+                const step = buildAgyToolStep(su);
+                if (step) {
+                  const savedStep = upsertJobStep(job, step);
+                  emitJobStreamEvent(job.id, 'progress', { jobId: job.id, backend: 'agy', step: savedStep, stepsCount: job.steps.length });
+                }
+              }
+            } else if (su.step_type === 'agent_response' && typeof su.text_delta === 'string' && su.text_delta) {
+              const cur = turn.streamedText || '';
+              if (cur.length < 65536) {
+                turn.streamedText = (cur + su.text_delta).slice(0, 65536);
+                job.partialReply = turn.streamedText;
+                const nowMs = Date.now();
+                if (!turn.lastDeltaAt || nowMs - turn.lastDeltaAt >= 80) {
+                  turn.lastDeltaAt = nowMs;
+                  emitJobStreamEvent(job.id, 'delta', { jobId: job.id, backend: 'agy', text: turn.streamedText });
+                }
+              }
+            }
           }
         } else if (obj.event === 'result' && obj.result) {
           const r = obj.result;
@@ -935,6 +1112,9 @@ function getOrCreateWarmWorker(channel, { conversationId, model, effort }) {
           }
         }
       } catch (_) {}
+    }
+    if (worker.stdoutBuf.length > MAX_WARM_LINE_BUF) {
+      worker.stdoutBuf = worker.stdoutBuf.slice(-MAX_WARM_LINE_BUF);
     }
   });
 
@@ -983,6 +1163,10 @@ function executeWarmChatEntry(entry, onReleased) {
   job.dispatchedAt = new Date().toISOString();
   emitJobStreamEvent(job.id, 'status', { jobId: job.id, backend: 'agy', status: 'running', startedAt: job.dispatchedAt });
 
+  const existingBusy = warmWorkers.get(channel);
+  if (existingBusy && existingBusy.busy) {
+    return executeJobEntry(entry, onReleased);
+  }
   const { worker, reused } = getOrCreateWarmWorker(channel, warmConfig);
   job.warmReused = reused;
   saveJob(job);
@@ -1037,7 +1221,7 @@ function executeWarmChatEntry(entry, onReleased) {
       saveJob(job);
       pruneOldJobs();
 
-      if (worker.alive && status === 'done') {
+      if (worker.alive) {
         scheduleWarmIdleCleanup(worker);
       }
 
@@ -1049,6 +1233,9 @@ function executeWarmChatEntry(entry, onReleased) {
         conversationId: job.conversationId || null,
         reply: job.reply || '',
         ...(job.contextTokens ? { contextTokens: job.contextTokens, contextLimit: CONTEXT_LIMIT_TOKENS } : {}),
+        steps: job.steps || [],
+        ...(Array.isArray(job.planSteps) && job.planSteps.length ? { planSteps: job.planSteps } : {}),
+        ...(job.focus ? { focus: job.focus } : {}),
         error: job.error || ''
       });
       closeJobStreamListeners(job.id);
@@ -1060,24 +1247,34 @@ function executeWarmChatEntry(entry, onReleased) {
   };
 
   worker.currentTurn = turn;
+  const destroyThisWorker = (reason) => {
+    worker.alive = false;
+    if (warmWorkers.get(channel) === worker) {
+      destroyWarmWorker(channel, reason, { settleActive: false });
+    } else if (worker.child && worker.child.pid) {
+      killProcessGroup(worker.child.pid, 'SIGTERM');
+      const pid = worker.child.pid;
+      setTimeout(() => killProcessGroup(pid, 'SIGKILL'), 3000).unref();
+    }
+  };
   activeJobCancellers.set(job.id, () => {
     if (turn.settled) return;
     job.cancelled = true;
+    destroyThisWorker('cancelled');
     turn.finish('cancelled', null, false, 'Cancelled by user');
-    destroyWarmWorker(channel, 'cancelled');
   });
 
   turn.timeoutTimer = setTimeout(() => {
     if (turn.settled) return;
+    destroyThisWorker(`timeout-${timeoutSec}s`);
     turn.finish('error', null, true, `[bridge] Warm chat turn timed out after ${timeoutSec}s`);
-    destroyWarmWorker(channel, `timeout-${timeoutSec}s`);
   }, timeoutSec * 1000);
 
   try {
     const payload = JSON.stringify({ event: 'user', message: { content: job.prompt } }) + '\n';
     worker.child.stdin.write(payload);
   } catch (e) {
-    destroyWarmWorker(channel, 'stdin-write-failed');
+    destroyThisWorker('stdin-write-failed');
     turn.finish('error', null, false, `[bridge] Failed to write to warm worker: ${e.message}`);
   }
 }
@@ -1120,12 +1317,22 @@ function executeAdapterEntry(entry, onComplete) {
     env: AGY_ENV,
     onProgress: (step, allSteps) => {
       job.steps = allSteps;
-      job.currentActivity = `${step.label}: ${step.detail}`.slice(0, 160);
+      job.currentActivity = `${step.target || step.label}: ${step.detail}`.slice(0, 160);
       emitJobStreamEvent(job.id, 'progress', {
         jobId: job.id,
         backend: job.backend,
         step,
         stepsCount: allSteps.length
+      });
+    },
+    onPlan: (planSteps, focus) => {
+      if (Array.isArray(planSteps) && planSteps.length) job.planSteps = planSteps;
+      if (focus) job.focus = String(focus).slice(0, 140);
+      emitJobStreamEvent(job.id, 'plan', {
+        jobId: job.id,
+        backend: job.backend,
+        steps: job.planSteps || [],
+        focus: job.focus || ''
       });
     },
     onDelta: (text) => {
@@ -1187,7 +1394,9 @@ function executeAdapterEntry(entry, onComplete) {
       usage: job.usage,
       ...(job.contextTokens ? { contextTokens: job.contextTokens, contextLimit: CONTEXT_LIMIT_TOKENS } : {}),
       durationSec: job.durationSec,
-      steps: job.steps
+      steps: job.steps,
+      ...(Array.isArray(job.planSteps) && job.planSteps.length ? { planSteps: job.planSteps } : {}),
+      ...(job.focus ? { focus: job.focus } : {})
     });
     closeJobStreamListeners(job.id);
     if (resolveDone) resolveDone(job);
@@ -1267,12 +1476,44 @@ function loadMemoryGraph() {
   return { entities, relations };
 }
 
+function withFileLock(targetPath, fn, timeoutMs = 5000) {
+  const lockPath = `${targetPath}.lock`;
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + timeoutMs;
+  let fd = null;
+  while (fd === null) {
+    try {
+      fd = fs.openSync(lockPath, 'wx');
+      fs.writeFileSync(fd, `${process.pid}\n`, 'utf8');
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try {
+        const st = fs.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > 30000) {
+          fs.unlinkSync(lockPath);
+          continue;
+        }
+      } catch {}
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out acquiring file lock: ${lockPath}`);
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try { fs.closeSync(fd); } catch {}
+    try { fs.unlinkSync(lockPath); } catch {}
+  }
+}
+
 function saveMemoryGraph(graph) {
   const lines = [
     ...graph.entities.map((e) => JSON.stringify({ type: 'entity', ...e })),
     ...graph.relations.map((r) => JSON.stringify({ type: 'relation', ...r }))
   ];
-  const tmpFile = `${MEMORY_FILE}.tmp`;
+  const tmpFile = `${MEMORY_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`;
   fs.writeFileSync(tmpFile, lines.join('\n') + '\n', 'utf8');
   fs.renameSync(tmpFile, MEMORY_FILE);
 }
@@ -1390,6 +1631,93 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+function getCodexHome() {
+  if (AGY_ENV.CODEX_HOME) return AGY_ENV.CODEX_HOME;
+  if (process.env.CODEX_HOME) return process.env.CODEX_HOME;
+  const homeDir = AGY_ENV.HOME || process.env.HOME || os.homedir();
+  return path.join(homeDir, '.codex');
+}
+
+function readCodexCachedModels() {
+  try {
+    const p = path.join(getCodexHome(), 'models_cache.json');
+    if (!fs.existsSync(p)) return [];
+    const d = JSON.parse(fs.readFileSync(p, 'utf8'));
+    if (!d || !Array.isArray(d.models)) return [];
+    return d.models
+      .filter((m) => m && m.visibility === 'list' && m.slug)
+      .sort((a, b) => (a.priority ?? 999) - (b.priority ?? 999))
+      .map((m) => ({ id: String(m.slug), label: String(m.display_name || m.slug) }));
+  } catch {
+    return [];
+  }
+}
+
+function readCodexQuota() {
+  try {
+    const sessionsRoot = path.join(getCodexHome(), 'sessions');
+    if (!fs.existsSync(sessionsRoot)) return null;
+    const candidates = [];
+    const walk = (dir, depth) => {
+      if (depth > 4) return;
+      let entries;
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          walk(full, depth + 1);
+        } else if (e.isFile() && e.name.endsWith('.jsonl')) {
+          try {
+            const st = fs.statSync(full);
+            candidates.push({ full, mtimeMs: st.mtimeMs, size: st.size });
+          } catch {}
+        }
+      }
+    };
+    walk(sessionsRoot, 0);
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const file of candidates.slice(0, 8)) {
+      const readLen = Math.min(file.size, 131072);
+      if (readLen <= 0) continue;
+      const fd = fs.openSync(file.full, 'r');
+      const buf = Buffer.alloc(readLen);
+      try { fs.readSync(fd, buf, 0, readLen, Math.max(0, file.size - readLen)); } finally { fs.closeSync(fd); }
+      const lines = buf.toString('utf8').split('\n').reverse();
+      for (const line of lines) {
+        if (!line.includes('rate_limits')) continue;
+        try {
+          const obj = JSON.parse(line);
+          const rl = (obj && obj.payload && obj.payload.rate_limits) || (obj && obj.rate_limits);
+          if (rl && (rl.primary || rl.secondary)) {
+            const toRem = (p) => (p && typeof p.used_percent === 'number' ? Math.max(0, Math.min(100, Math.round(100 - p.used_percent))) : null);
+            const toIso = (p) => (p && typeof p.resets_at === 'number' ? new Date(p.resets_at * 1000).toISOString() : null);
+            const windows = [rl.primary, rl.secondary].filter(Boolean);
+            let fiveWin = windows.find((w) => typeof w.window_minutes === 'number' && w.window_minutes <= 600) || null;
+            let weekWin = windows.find((w) => typeof w.window_minutes === 'number' && w.window_minutes > 600) || null;
+            if (!fiveWin && !weekWin) {
+              fiveWin = rl.primary || null;
+              weekWin = rl.secondary || null;
+            }
+            const evTs = (obj && obj.timestamp) || new Date(file.mtimeMs).toISOString();
+            return {
+              planType: rl.plan_type || null,
+              fiveHour: toRem(fiveWin),
+              fiveHourReset: toIso(fiveWin),
+              weekly: toRem(weekWin),
+              weeklyReset: toIso(weekWin),
+              updatedAt: evTs
+            };
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+  return null;
+}
+
+let liveModelsCache = { at: 0, agy: [] };
+
 async function handleRequest(req, res) {
   let url;
   try {
@@ -1414,7 +1742,7 @@ async function handleRequest(req, res) {
     const cdpOk = await checkChromeCdp();
     return json(res, 200, {
       ok: true,
-      version: '0.2.5',
+      version: '0.3.0',
       node: NODE_NAME,
       defaultBackend: DEFAULT_BACKEND,
       ui: '/ui',
@@ -1437,8 +1765,35 @@ async function handleRequest(req, res) {
 
   if (req.method === 'GET' && url.pathname === '/models') {
     try {
-      const models = await fetchLiveModels();
-      return json(res, 200, { count: models.length, models });
+      const force = url.searchParams.get('force') === '1';
+      let agyModels = liveModelsCache.agy;
+      if (force || !agyModels.length || (Date.now() - liveModelsCache.at > 300000)) {
+        try {
+          agyModels = await fetchLiveModels();
+          liveModelsCache = { at: Date.now(), agy: agyModels };
+        } catch {
+          agyModels = liveModelsCache.agy || [];
+        }
+      }
+      const codexModels = readCodexCachedModels();
+      const claudeModels = [
+        { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+        { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+        { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5' },
+        { id: 'opus', label: 'opus (Alias)' },
+        { id: 'sonnet', label: 'sonnet (Alias)' },
+        { id: 'haiku', label: 'haiku (Alias)' },
+        { id: 'opusplan', label: 'opusplan (Plan→Exec)' }
+      ];
+      return json(res, 200, {
+        count: agyModels.length,
+        models: agyModels,
+        byBackend: {
+          agy: agyModels.map((m) => ({ id: m.id || m, label: m.label || m.name || m.id || m })),
+          codex: codexModels,
+          'claude-code': claudeModels
+        }
+      });
     } catch (e) {
       return json(res, 500, { error: String(e.message || e) });
     }
@@ -1477,6 +1832,7 @@ async function handleRequest(req, res) {
     const w = warmWorkers.get(channel);
     const contextTokens = (w && w.lastContextTokens) || (sessions[channel] && sessions[channel].contextTokens) || 0;
     const contextPct = Math.min(100, Math.round((contextTokens / CONTEXT_LIMIT_TOKENS) * 100));
+    const codexQuota = readCodexQuota();
     return json(res, 200, {
       ok: true,
       channel,
@@ -1485,6 +1841,7 @@ async function handleRequest(req, res) {
       contextPct,
       gemini: usageCache.gemini,
       claude: usageCache.claude,
+      codex: codexQuota,
       fetchedAt: usageCache.fetchedAt
     });
   }
@@ -1623,21 +1980,24 @@ async function handleRequest(req, res) {
       if (!entityName || !observations.length) {
         return json(res, 400, { error: 'Missing entityName or observations' });
       }
-      const graph = loadMemoryGraph();
-      let entity = graph.entities.find((e) => e.name === entityName);
-      if (!entity) {
-        entity = { name: entityName, entityType, observations: [] };
-        graph.entities.push(entity);
-      }
-      const added = [];
-      for (const obs of observations) {
-        if (!entity.observations.includes(obs)) {
-          entity.observations.push(obs);
-          added.push(obs);
+      const result = withFileLock(MEMORY_FILE, () => {
+        const graph = loadMemoryGraph();
+        let entity = graph.entities.find((e) => e.name === entityName);
+        if (!entity) {
+          entity = { name: entityName, entityType, observations: [] };
+          graph.entities.push(entity);
         }
-      }
-      if (added.length > 0) saveMemoryGraph(graph);
-      return json(res, 200, { ok: true, entityName, added, totalObservations: entity.observations.length });
+        const added = [];
+        for (const obs of observations) {
+          if (!entity.observations.includes(obs)) {
+            entity.observations.push(obs);
+            added.push(obs);
+          }
+        }
+        if (added.length > 0) saveMemoryGraph(graph);
+        return { added, totalObservations: entity.observations.length };
+      });
+      return json(res, 200, { ok: true, entityName, ...result });
     } catch (e) {
       return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
@@ -1653,13 +2013,16 @@ async function handleRequest(req, res) {
       if (!from || !to || !relationType) {
         return json(res, 400, { error: 'Missing from, to, or relationType' });
       }
-      const graph = loadMemoryGraph();
-      const exists = graph.relations.some((r) => r.from === from && r.to === to && r.relationType === relationType);
-      if (!exists) {
-        graph.relations.push({ from, to, relationType });
-        saveMemoryGraph(graph);
-      }
-      return json(res, 200, { ok: true, added: !exists, relation: { from, to, relationType } });
+      const added = withFileLock(MEMORY_FILE, () => {
+        const graph = loadMemoryGraph();
+        const exists = graph.relations.some((r) => r.from === from && r.to === to && r.relationType === relationType);
+        if (!exists) {
+          graph.relations.push({ from, to, relationType });
+          saveMemoryGraph(graph);
+        }
+        return !exists;
+      });
+      return json(res, 200, { ok: true, added, relation: { from, to, relationType } });
     } catch (e) {
       return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
     }
@@ -1757,7 +2120,7 @@ async function handleRequest(req, res) {
     if (filterCh) {
       rawList = rawList.filter((j) => (j.chatChannel || (j.isChat ? 'web-ui' : '')) === filterCh).slice(0, limit);
     }
-    const list = rawList.map(({ id, backend, chatChannel, status, model, effort, prompt, reply, error, startedAt, finishedAt, durationSec, task_key, timedOut, contextTokens, usage, steps }) => ({
+    const list = rawList.map(({ id, backend, chatChannel, status, model, effort, prompt, reply, error, startedAt, finishedAt, durationSec, task_key, timedOut, contextTokens, usage, steps, planSteps, focus }) => ({
       ...(chatChannel ? { chatChannel: String(chatChannel).slice(0, 64) } : {}),
       id,
       backend: backend || 'agy',
@@ -1772,7 +2135,9 @@ async function handleRequest(req, res) {
       ...(durationSec != null ? { durationSec } : {}),
       ...(contextTokens ? { contextTokens, contextLimit: CONTEXT_LIMIT_TOKENS } : {}),
       ...(usage ? { usage } : {}),
-      ...(full && Array.isArray(steps) && steps.length ? { steps: steps.slice(-20) } : {}),
+      ...(full && Array.isArray(steps) && steps.length ? { steps: steps.slice(-40) } : {}),
+      ...(full && Array.isArray(planSteps) && planSteps.length ? { planSteps: planSteps.slice(0, 20) } : {}),
+      ...(full && focus ? { focus: String(focus).slice(0, 140) } : {}),
       ...(task_key ? { task_key } : {}),
       ...(timedOut ? { timedOut } : {})
     }));
@@ -1810,7 +2175,7 @@ async function handleRequest(req, res) {
       steps: job.steps || [],
       startedAt: job.startedAt
     });
-    if (job.status === 'done' || job.status === 'error') {
+    if (job.status === 'done' || job.status === 'error' || job.status === 'cancelled') {
       writeSseEvent(res, 'done', {
         ok: job.status === 'done',
         jobId: job.id,
@@ -1934,8 +2299,9 @@ async function handleRequest(req, res) {
           prompt = prefix + (prompt || '请查看以上附件内容。');
         }
       }
+      prompt = String(prompt || '').replace(/\0/g, '').trim();
       if (!prompt) return json(res, 400, { error: 'Missing prompt' });
-      if (rawModel && !/^[a-zA-Z0-9._:/-]+$/.test(rawModel)) {
+      if (rawModel && (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(rawModel))) {
         return json(res, 400, { error: 'Invalid model identifier' });
       }
 
@@ -2031,12 +2397,19 @@ async function handleRequest(req, res) {
         warmConfig
       };
       if (parallel) {
+        activeParallelJobs++;
+        let parallelReleased = false;
+        const releaseParallel = () => {
+          if (parallelReleased) return;
+          parallelReleased = true;
+          activeParallelJobs = Math.max(0, activeParallelJobs - 1);
+        };
         if (entry.isAdapter) {
-          executeAdapterEntry(entry, null);
+          executeAdapterEntry(entry, releaseParallel);
         } else if (entry.isWarmChat) {
-          executeWarmChatEntry(entry, null);
+          executeWarmChatEntry(entry, releaseParallel);
         } else {
-          executeJobEntry(entry, null);
+          executeJobEntry(entry, releaseParallel);
         }
       } else {
         browserQueue.push(entry);
@@ -2057,7 +2430,9 @@ async function handleRequest(req, res) {
             reply: job.reply || '',
             ...(job.contextTokens ? { contextTokens: job.contextTokens, contextLimit: CONTEXT_LIMIT_TOKENS } : {}),
             error: job.error || '',
-            steps: job.steps || []
+            steps: job.steps || [],
+            ...(Array.isArray(job.planSteps) && job.planSteps.length ? { planSteps: job.planSteps } : {}),
+            ...(job.focus ? { focus: job.focus } : {})
           });
           res.end();
         }
@@ -2147,9 +2522,17 @@ async function handleRequest(req, res) {
           prompt = prefix + (prompt || '请查看以上附件内容。');
         }
       }
+      prompt = String(prompt || '').replace(/\0/g, '').trim();
       if (!prompt) return json(res, 400, { error: 'Missing prompt' });
-      if (rawModel && !/^[a-zA-Z0-9._:/-]+$/.test(rawModel)) {
+      if (rawModel && (!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(rawModel))) {
         return json(res, 400, { error: 'Invalid model identifier' });
+      }
+
+      if (!parallel && browserQueue.length >= MAX_QUEUE_LENGTH) {
+        return json(res, 429, { error: `Queue full (max ${MAX_QUEUE_LENGTH})` });
+      }
+      if (parallel && activeParallelJobs >= MAX_PARALLEL_JOBS) {
+        return json(res, 429, { error: `Too many parallel jobs (max ${MAX_PARALLEL_JOBS})` });
       }
 
       const id = crypto.randomBytes(6).toString('hex');
@@ -2193,13 +2576,6 @@ async function handleRequest(req, res) {
       const donePromise = new Promise((resolve) => {
         resolveDone = resolve;
       });
-
-      if (!parallel && browserQueue.length >= MAX_QUEUE_LENGTH) {
-        return json(res, 429, { error: `Queue full (max ${MAX_QUEUE_LENGTH})` });
-      }
-      if (parallel && activeParallelJobs >= MAX_PARALLEL_JOBS) {
-        return json(res, 429, { error: `Too many parallel jobs (max ${MAX_PARALLEL_JOBS})` });
-      }
       const runBackend = adapters.normalizeBackend(parsed.backend, DEFAULT_BACKEND);
       job.backend = runBackend;
       if (runBackend !== 'agy' && args[0] === '-p' && typeof args[1] === 'string') {

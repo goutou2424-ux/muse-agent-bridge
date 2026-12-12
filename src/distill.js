@@ -90,16 +90,51 @@ function saveState(stateFile, state) {
   fs.renameSync(tmp, stateFile);
 }
 
+function withFileLock(targetPath, fn, timeoutMs = 5000) {
+  const lockPath = `${targetPath}.lock`;
+  ensureDir(path.dirname(lockPath));
+  const deadline = Date.now() + timeoutMs;
+  let fd = null;
+  while (fd === null) {
+    try {
+      fd = fs.openSync(lockPath, 'wx');
+      fs.writeFileSync(fd, `${process.pid}\n`, 'utf8');
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try {
+        const st = fs.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > 30000) {
+          fs.unlinkSync(lockPath);
+          continue;
+        }
+      } catch {}
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out acquiring file lock: ${lockPath}`);
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try { fs.closeSync(fd); } catch {}
+    try { fs.unlinkSync(lockPath); } catch {}
+  }
+}
+
 function loadMemoryGraph(memoryFile) {
   if (!fs.existsSync(memoryFile)) return [];
   const raw = fs.readFileSync(memoryFile, 'utf8');
   const items = [];
-  for (const line of raw.split(/\r?\n/)) {
-    const t = line.trim();
+  const lines = raw.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
     if (!t) continue;
     try {
       items.push(JSON.parse(t));
-    } catch {}
+    } catch (e) {
+      throw new Error(`Corrupt JSONL in ${memoryFile} at line ${i + 1}: ${e.message}`);
+    }
   }
   return items;
 }
@@ -271,6 +306,7 @@ function collectRecentChatTurns(cfg, state, lookbackHours = 24) {
       if (stat.mtimeMs < cutoffMs) continue;
       const job = JSON.parse(fs.readFileSync(full, 'utf8'));
       if (!job || job.status !== 'done') continue;
+      if (job.isChat !== true) continue;
       if (processedSet.has(job.id)) continue;
       if (job.task_key) continue;
       const reply = (job.reply || '').trim();
@@ -292,20 +328,38 @@ function collectRecentChatTurns(cfg, state, lookbackHours = 24) {
   return turns;
 }
 
+const SENSITIVE_PATTERNS = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g,
+  /\bsk-[A-Za-z0-9_-]{12,}\b/g,
+  /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
+  /\bAKIA[0-9A-Z]{16}\b/g,
+  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
+  /(?:api[_\s-]?key|x-token|access[_\s-]?token|refresh[_\s-]?token|token|secret|password|密码|验证码|otp|私钥)\s*[:：=]\s*\S{4,}/gi,
+  /\b\d{16,19}\b/g
+];
+
 function containsSensitiveData(text) {
   const s = String(text || '');
-  if (/sk-[A-Za-z0-9_-]{12,}/.test(s)) return true;
-  if (/(?:api[_\s-]?key|secret|password|密码|验证码|otp|私钥)\s*[:：=]\s*\S{4,}/i.test(s)) return true;
-  if (/\b\d{16,19}\b/.test(s)) return true;
-  return false;
+  return SENSITIVE_PATTERNS.some((re) => {
+    re.lastIndex = 0;
+    return re.test(s);
+  });
 }
 
 function redactSensitiveData(text) {
-  return String(text || '')
-    .replace(/sk-[A-Za-z0-9_-]{12,}/g, '[REDACTED_KEY]')
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED_TOKEN]')
-    .replace(/((?:api[_\s-]?key|token|secret|password|密码|验证码|otp|私钥)\s*[:：=]\s*)\S+/gi, '$1[REDACTED]')
-    .replace(/\b\d{16,19}\b/g, '[REDACTED_NUMBER]');
+  let out = String(text || '');
+  out = out.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]');
+  out = out.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]');
+  out = out.replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_KEY]');
+  out = out.replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g, '[REDACTED_GH_TOKEN]');
+  out = out.replace(/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, '[REDACTED_GH_TOKEN]');
+  out = out.replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED_AWS_KEY]');
+  out = out.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED_TOKEN]');
+  out = out.replace(/((?:api[_\s-]?key|x-token|access[_\s-]?token|refresh[_\s-]?token|token|secret|password|密码|验证码|otp|私钥)\s*[:：=]\s*)\S+/gi, '$1[REDACTED]');
+  out = out.replace(/\b\d{16,19}\b/g, '[REDACTED_NUMBER]');
+  return out;
 }
 
 async function callOpenAICompatible(cfg, systemPrompt, userPrompt) {
@@ -383,13 +437,31 @@ async function runDistill(options = {}) {
       return { ok: true, skipped: true, reason: 'no_entities_in_memory', added: [] };
     }
 
-    const entityNames = entities.map(e => e.name);
+    const entityNames = entities.map(e => redactSensitiveData(e.name));
     const existingSummary = entities.map(e => {
       const obs = (e.observations || []).slice(-12).map(o => `  - ${redactSensitiveData(o)}`).join('\n');
-      return `[${e.name} (${e.entityType || 'Note'})]\n${obs}`;
+      return `[${redactSensitiveData(e.name)} (${redactSensitiveData(e.entityType || 'Note')})]\n${obs}`;
     }).join('\n\n');
 
-    const convoText = turns.map((t, i) => `#${i + 1} [${t.localTime} | ${t.source}]\nUser: ${redactSensitiveData(t.prompt)}\nAssistant: ${redactSensitiveData(t.reply)}`).join('\n\n');
+    const safeTurns = turns.filter(t => !/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(`${t.prompt}\n${t.reply}`));
+    if (safeTurns.length === 0) {
+      return { ok: true, skipped: true, reason: 'all_turns_sensitive', added: [] };
+    }
+
+    if (dryRun && !options.callApi) {
+      return {
+        ok: true,
+        dryRun: true,
+        reason,
+        model: cfg.model,
+        turnsScanned: safeTurns.length,
+        addedCount: 0,
+        added: [],
+        note: 'dryRun local preview only (no external API call made)'
+      };
+    }
+
+    const convoText = safeTurns.map((t, i) => `#${i + 1} [${t.localTime} | ${t.source}]\nUser: ${redactSensitiveData(t.prompt)}\nAssistant: ${redactSensitiveData(t.reply)}`).join('\n\n');
     const todayStr = formatOffsetDate(Date.now(), cfg.tzOffsetHours);
 
     const systemPrompt = `You are a long-term memory distiller. Extract only durable, high-value facts from recent conversations that are NOT already recorded in the existing memory graph.
@@ -422,42 +494,45 @@ Strict rules:
       };
     }
 
-    // Re-read the latest memory graph from disk right before merging so concurrent updates are never clobbered
-    const latestGraph = loadMemoryGraph(cfg.memoryFile);
-    const latestEntities = latestGraph.filter(x => x.type === 'entity');
-    const validEntitySet = new Set(latestEntities.map(e => e.name));
-
+    // Re-read & merge under cross-process file lock so concurrent updates are never clobbered
     const added = [];
-    for (const item of parsed.additions || []) {
-      if (!item || typeof item.entityName !== 'string' || typeof item.content !== 'string') continue;
-      const entityName = item.entityName.trim();
-      const text = item.content.trim();
-      if (!text || text.length < 8) continue;
-      if (!validEntitySet.has(entityName)) continue;
-      if (containsSensitiveData(text)) continue;
+    withFileLock(cfg.memoryFile, () => {
+      const latestGraph = loadMemoryGraph(cfg.memoryFile);
+      const latestEntities = latestGraph.filter(x => x.type === 'entity');
+      const validEntitySet = new Set(latestEntities.map(e => e.name));
 
-      const entity = latestEntities.find(e => e.name === entityName);
-      if (!entity) continue;
-      entity.observations = entity.observations || [];
-      const duplicate = entity.observations.some(o => o === text || (text.length > 16 && o.includes(text.slice(11, 28))));
-      if (duplicate) continue;
+      for (const item of parsed.additions || []) {
+        if (!item || typeof item.entityName !== 'string' || typeof item.content !== 'string') continue;
+        const entityName = item.entityName.trim();
+        const text = item.content.trim();
+        if (!text || text.length < 8) continue;
+        if (!validEntitySet.has(entityName)) continue;
+        if (containsSensitiveData(text)) continue;
 
-      if (!dryRun) {
-        entity.observations.push(text);
+        const entity = latestEntities.find(e => e.name === entityName);
+        if (!entity) continue;
+        entity.observations = entity.observations || [];
+        const duplicate = entity.observations.some(o => o === text || (text.length > 16 && o.includes(text.slice(11, 28))));
+        if (duplicate) continue;
+
+        if (!dryRun) {
+          entity.observations.push(text);
+        }
+        added.push({ entityName, content: text });
       }
-      added.push({ entityName, content: text });
-    }
+
+      if (!dryRun && added.length > 0) {
+        saveMemoryGraph(cfg.memoryFile, latestGraph);
+      }
+    });
 
     if (!dryRun) {
-      if (added.length > 0) {
-        saveMemoryGraph(cfg.memoryFile, latestGraph);
-        if (cfg.notifyBin && fs.existsSync(cfg.notifyBin)) {
-          try {
-            const summary = added.map(a => `[${a.entityName}] ${a.content}`).join('; ').slice(0, 260);
-            const child = execFile(cfg.notifyBin, ['Memory Auto-Distilled', summary, 'info'], { timeout: 10000 }, () => {});
-            if (child && typeof child.unref === 'function') child.unref();
-          } catch {}
-        }
+      if (added.length > 0 && cfg.notifyBin && fs.existsSync(cfg.notifyBin)) {
+        try {
+          const summary = added.map(a => `[${a.entityName}] ${a.content}`).join('; ').slice(0, 260);
+          const child = execFile(cfg.notifyBin, ['Memory Auto-Distilled', summary, 'info'], { timeout: 10000 }, () => {});
+          if (child && typeof child.unref === 'function') child.unref();
+        } catch {}
       }
       const bridgeBatch = turns.filter(t => t.source === 'bridge');
       const transcriptBatch = turns.filter(t => t.source === 'transcript');
