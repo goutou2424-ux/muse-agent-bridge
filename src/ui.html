@@ -389,13 +389,20 @@
     pointer-events: auto; min-width: 220px; max-width: 360px;
     padding: 9px 14px; border-radius: 10px; font-size: 12.5px;
     background: var(--surface); border: 1px solid var(--border-hover);
-    color: var(--text); box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+    color: var(--text); box-shadow: var(--shadow); overflow-wrap: anywhere;
     display: flex; align-items: center; gap: 8px;
     animation: toastIn .18s ease-out;
   }
   .toast-item.ok { border-color: rgba(16,185,129,0.45); }
   .toast-item.warn { border-color: var(--amber-border); }
   .toast-item.err { border-color: rgba(239,68,68,0.45); }
+  .toast-item > span:nth-child(2) { flex: 1; min-width: 0; max-height: 7em; overflow: auto; }
+  .toast-dismiss { flex: none; border: none; color: var(--text-2); padding: 4px 7px; background: transparent; }
+  @media (max-width: 720px) {
+    .toast-host { inset: calc(env(safe-area-inset-top, 0px) + 12px) 12px auto; align-items: center; }
+    .toast-item { width: 100%; min-width: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .toast-item { animation: none; } }
   @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
   /* Sidebar Session Hover Actions */
@@ -687,7 +694,7 @@
   }
   mark { background: rgba(245,158,11,0.28); color: var(--text); border-radius: 3px; padding: 0 2px; }
 
-  /* v0.3.0: Follow-up Queue Banner */
+  /* Channel follow-ups */
   .queue-banner {
     display: flex; flex-direction: column; gap: 6px;
     margin-bottom: 8px; padding: 8px 11px; border-radius: 10px;
@@ -695,10 +702,13 @@
     font-size: 12px; color: var(--text-2);
   }
   .queue-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
     font-weight: 600; color: #60a5fa; font-size: 11.5px;
   }
-  .queue-items { display: flex; flex-direction: column; gap: 4px; max-height: 112px; overflow-y: auto; }
+  .queue-banner.paused { border-color: var(--amber-border); }
+  .queue-banner.paused .queue-head { color: var(--text); }
+  [data-theme="light"] .queue-head, [data-theme="light"] .queue-act-btn.primary-mini { color: var(--accent); }
+  .queue-items { display: flex; flex-direction: column; gap: 4px; max-height: min(112px, 16dvh); overflow-y: auto; }
   .queue-item {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 4px 8px; border-radius: 7px; background: var(--surface); border: 1px solid var(--border);
@@ -708,6 +718,9 @@
   .queue-act-btn {
     padding: 2px 7px; font-size: 11px; border-radius: 6px;
     background: transparent; border: 1px solid var(--border); color: var(--text-2); cursor: pointer;
+  }
+  .toast-dismiss:focus-visible, .queue-act-btn:focus-visible, .queue-add-btn:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 1px;
   }
   .queue-act-btn:hover { background: var(--surface-2); color: var(--text); border-color: var(--border-hover); }
   .queue-act-btn.primary-mini { background: var(--accent-soft); border-color: rgba(59,130,246,0.35); color: #60a5fa; }
@@ -1129,7 +1142,7 @@
         </div>
 
         <div class="composer-area" style="position:relative;">
-          <div id="queueBanner" class="queue-banner hidden"></div>
+          <div id="queueBanner" class="queue-banner hidden" role="region" aria-labelledby="queueTitle"></div>
           <div id="slashMenu" class="slash-menu hidden"></div>
           <div id="mentionMenu" class="mention-menu hidden"></div>
           <div class="composer" id="composerBox" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
@@ -1424,7 +1437,7 @@
 </div>
 
 <!-- Toast Stack & Ctrl+K Command Palette -->
-<div id="toastHost" class="toast-host"></div>
+<div id="toastHost" class="toast-host" aria-live="polite" aria-relevant="additions"></div>
 <div id="cmdOverlay" class="cmd-overlay hidden" onclick="if(event.target===this)closeCmdPalette()">
   <div class="cmd-modal">
     <div class="cmd-input-row">
@@ -1463,7 +1476,7 @@ const I18N = {
     chat_search_ph: '搜索本频道历史...', model_default: '默认模型',
     side_sessions: '对话记录', compact_btn: '✦ 压缩上下文', compacting: '正在压缩上下文...', compact_done: '✦ 上下文已压缩并接续新会话', compact_empty: '当前频道暂无可压缩的对话记录。', slash_compact: '压缩当前对话上下文', backends_modal_title: '节点与后端 CLI 状态',
     settings_title: '设置', settings_sub: '连接鉴权、默认模型与本地偏好管理', set_auth: '连接与鉴权 (X-Token)', set_chat_def: '默认对话配置', set_chat_def_hint: '刷新或新建对话时自动套用', set_def_backend: '默认后端', set_def_model: '默认模型', set_def_effort: '默认思考程度', set_save_apply: '保存并应用', set_pref: '外观与提醒', set_theme: '界面主题', set_lang: '界面语言', set_notify: '后台完成桌面通知', set_maint: '节点与本地维护', set_restore_hidden: '恢复已移除的对话',
-    queue_add: '+ 排队', queue_title: '待发送队列', queue_clear: '清空', queue_send_now: '立即发送', queue_hint: 'Enter 加入队列', queue_paused: '已停止，待发送队列已保留',
+    queue_add: '+ 排队', queue_title: '待发送队列', queue_clear: '清空', queue_send_now: '立即发送', queue_hint: 'Enter 加入队列', queue_paused: '排队已暂停，追问已保留', paused: '已暂停', dismiss: '关闭通知', remove_queued: '移除追问', copy_failed: '复制失败',
     quote_ask: '❞ 引用追问', slash_compare: '双模型同题并排对比 (/compare 问题)', compare_title: '双模型并排对比', compare_need_two: '需要至少 2 个已安装的后端才能使用 /compare',
     compare_adopt: '采纳此方案', compare_adopted: '✓ 已采纳', handoff_prefix: '⇄ 交', handoff_suffix: '审查', running_live: '执行中',
     handoff_modal_title: '交另一模型审查', handoff_modal_sub: '选择执行独立复核的后端、模型与思考档位',
@@ -1495,7 +1508,7 @@ const I18N = {
     chat_search_ph: 'Search channel...', model_default: 'Default Model',
     side_sessions: 'Conversations', compact_btn: '✦ Compact Context', compacting: 'Compacting context...', compact_done: '✦ Context compacted into a fresh session', compact_empty: 'No conversation history in this channel to compact.', slash_compact: 'Compact current conversation context', backends_modal_title: 'Node & CLI Backends',
     settings_title: 'Settings', settings_sub: 'Auth, default model, appearance & local data', set_auth: 'Authentication (X-Token)', set_chat_def: 'Default Chat Settings', set_chat_def_hint: 'Applied on reload or new chat', set_def_backend: 'Default Backend', set_def_model: 'Default Model', set_def_effort: 'Default Effort', set_save_apply: 'Save & Apply', set_pref: 'Appearance & Alerts', set_theme: 'Theme', set_lang: 'Language', set_notify: 'Desktop Notifications', set_maint: 'Node & Local Data', set_restore_hidden: 'Restore Removed Chats',
-    queue_add: '+ Queue', queue_title: 'Follow-up Queue', queue_clear: 'Clear', queue_send_now: 'Send Next', queue_hint: 'Enter to queue', queue_paused: 'Stopped; queued prompts kept',
+    queue_add: '+ Queue', queue_title: 'Follow-up Queue', queue_clear: 'Clear', queue_send_now: 'Send Next', queue_hint: 'Enter to queue', queue_paused: 'Queue paused. Follow-ups kept.', paused: 'Paused', dismiss: 'Dismiss notification', remove_queued: 'Remove follow-up', copy_failed: 'Copy failed',
     quote_ask: '❞ Quote & Ask', slash_compare: 'Compare 2 backends side-by-side (/compare prompt)', compare_title: 'Side-by-Side Comparison', compare_need_two: 'At least 2 installed backends are required for /compare',
     compare_adopt: 'Adopt', compare_adopted: '✓ Adopted', handoff_prefix: '⇄ Review with', handoff_suffix: '', running_live: 'Running',
     handoff_modal_title: 'Cross-Model Review', handoff_modal_sub: 'Pick the reviewer backend, model and reasoning effort',
@@ -1525,7 +1538,7 @@ let activeJobId = null;
 let activeChatChannel = null;
 let availableBackends = [];
 let followUpQueue = [];
-let queueFlushTimer = null;
+const pausedQueues = new Set();
 let userTouchedModel = false;
 const channelDrafts = new Map();
 let elapsedTimerId = null;
@@ -1575,6 +1588,8 @@ function toggleLang() {
   lang = lang === 'zh' ? 'en' : 'zh';
   localStorage.setItem('mab_lang', lang);
   applyI18n();
+  renderQueueBanner();
+  if (isAnyTaskRunning()) $('enterHint').textContent = t('queue_hint');
   refreshAll();
 }
 
@@ -1645,7 +1660,6 @@ function switchTab(name) {
 }
 
 function resetAuthState() {
-  if (queueFlushTimer) { clearTimeout(queueFlushTimer); queueFlushTimer = null; }
   if (activeAbortController) { try { activeAbortController.abort(); } catch {} }
   for (const c of activeCompareControllers) { try { c.abort(); } catch {} }
   cachedJobs = [];
@@ -1653,6 +1667,8 @@ function resetAuthState() {
   availableBackends = [];
   lastQuotaData = null;
   followUpQueue = [];
+  pausedQueues.clear();
+  sendingFollowUp = null;
   channelDrafts.clear();
   uploadedFiles = [];
   renderAttachments();
@@ -2011,13 +2027,27 @@ function showToast(msg, type = 'info', duration = 2800) {
   el.className = `toast-item ${type}`;
   const icon = type === 'ok' ? '✓' : (type === 'err' ? '✕' : (type === 'warn' ? '!' : '●'));
   const col = type === 'ok' ? 'var(--ok)' : (type === 'err' ? 'var(--err)' : (type === 'warn' ? 'var(--amber)' : 'var(--accent)'));
-  el.innerHTML = `<span style="color:${col};font-weight:700;">${icon}</span><span>${esc(msg)}</span>`;
+  el.setAttribute('role', type === 'err' ? 'alert' : 'status');
+  el.innerHTML = `<span aria-hidden="true" style="color:${col};font-weight:700;">${icon}</span><span>${esc(msg)}</span>`;
+  const close = document.createElement('button');
+  close.className = 'toast-dismiss';
+  close.setAttribute('aria-label', t('dismiss'));
+  close.textContent = '×';
+  let timer;
+  const dismiss = () => { clearTimeout(timer); el.remove(); };
+  const schedule = () => {
+    clearTimeout(timer);
+    if (!el.matches(':hover, :focus-within')) timer = setTimeout(dismiss, type === 'err' ? 5500 : duration);
+  };
+  close.addEventListener('click', dismiss);
+  el.addEventListener('mouseenter', () => clearTimeout(timer));
+  el.addEventListener('focusin', () => clearTimeout(timer));
+  el.addEventListener('mouseleave', schedule);
+  el.addEventListener('focusout', schedule);
+  el.appendChild(close);
+  if (host.childElementCount >= 4) host.firstElementChild.remove();
   host.appendChild(el);
-  setTimeout(() => {
-    el.style.opacity = '0';
-    el.style.transition = 'opacity .2s ease';
-    setTimeout(() => el.remove(), 220);
-  }, duration);
+  schedule();
 }
 
 function notifyTaskComplete(title, ok) {
@@ -2186,12 +2216,12 @@ function renderMarkdown(text) {
 }
 
 function copyText(btn, text) {
-  navigator.clipboard.writeText(text).then(() => {
+  Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => {
     const orig = btn.textContent;
     btn.textContent = t('copied');
     showToast(t('copied'), 'ok', 1500);
     setTimeout(() => { btn.textContent = orig; }, 1400);
-  }).catch(() => {});
+  }).catch(() => showToast(t('copy_failed'), 'err'));
 }
 
 /* File classification, drag-drop, paste & upload via POST /upload */
@@ -2702,11 +2732,18 @@ function syncModelOptions(preferredModel) {
   renderModelSelectOptions(sel, list, saved);
 }
 
+function announceModelChoice() {
+  const backend = $('chatBackend').selectedOptions[0]?.textContent || 'Default';
+  const model = $('chatModel').selectedOptions[0]?.textContent || t('model_default');
+  showToast((lang === 'zh' ? '已切换至 ' : 'Switched to ') + backend + ' · ' + model, 'ok');
+}
+
 function onBackendChange() {
   userTouchedModel = false;
   localStorage.setItem('mab_backend', $('chatBackend').value);
   syncModelOptions();
   updateComposerQuotaPill();
+  announceModelChoice();
 }
 
 function saveModelChoice() {
@@ -2714,6 +2751,7 @@ function saveModelChoice() {
   const backend = $('chatBackend').value || 'default';
   localStorage.setItem('mab_model_' + backend, $('chatModel').value);
   updateComposerQuotaPill();
+  announceModelChoice();
 }
 
 function formatK(n) {
@@ -3045,6 +3083,7 @@ function deleteConversation(ch, e) {
   if (e) e.stopPropagation();
   channels = channels.filter(c => c !== ch);
   pinnedChannels = pinnedChannels.filter(c => c !== ch);
+  pausedQueues.delete(ch);
   followUpQueue = followUpQueue.filter(q => q.channel !== ch);
   if (!hiddenChannels.includes(ch)) hiddenChannels.push(ch);
   delete customTitles[ch];
@@ -3207,7 +3246,6 @@ function addNewChannel() {
 
 function switchChannel(raw) {
   closeMobileSidebar();
-  if (queueFlushTimer) { clearTimeout(queueFlushTimer); queueFlushTimer = null; }
   const ch = String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'web-ui';
   if (currentChannel && currentChannel !== ch) {
     channelDrafts.set(currentChannel, {
@@ -3417,8 +3455,8 @@ function getCmdEntries() {
     { label: isZh ? '切换 暗色 / 亮色主题' : 'Toggle Dark / Light Theme', tag: 'UI', run: () => toggleTheme() },
     { label: isZh ? '切换 中文 / English' : 'Switch Chinese / English', tag: 'i18n', run: () => toggleLang() },
     { label: isZh ? '开启后台完成桌面通知' : 'Enable Desktop Notifications', tag: 'Alert', run: () => requestDesktopNotify() },
-    { label: isZh ? '切换后端：Codex' : 'Switch Backend: Codex', tag: 'Backend', run: () => { $('chatBackend').value = 'codex'; onBackendChange(); showToast('Backend → Codex', 'ok'); } },
-    { label: isZh ? '切换后端：Antigravity' : 'Switch Backend: Antigravity', tag: 'Backend', run: () => { $('chatBackend').value = 'agy'; onBackendChange(); showToast('Backend → Antigravity', 'ok'); } },
+    { label: isZh ? '切换后端：Codex' : 'Switch Backend: Codex', tag: 'Backend', run: () => { $('chatBackend').value = 'codex'; onBackendChange(); } },
+    { label: isZh ? '切换后端：Antigravity' : 'Switch Backend: Antigravity', tag: 'Backend', run: () => { $('chatBackend').value = 'agy'; onBackendChange(); } },
     { label: isZh ? '查看 任务记录' : 'Go to Jobs', tag: 'Nav', run: () => switchTab('jobs') },
     { label: isZh ? '查看 通知流' : 'Go to Outbox', tag: 'Nav', run: () => switchTab('outbox') },
     { label: isZh ? '查看 共享记忆' : 'Go to Memory Graph', tag: 'Nav', run: () => switchTab('memory') }
@@ -3680,10 +3718,32 @@ function stopElapsedTimer() {
   }
 }
 
-/* v0.3.0: Follow-up Queue */
+/* Only a confirmed success may advance an unpaused channel. Retain the
+   in-flight item in memory until it succeeds, including files and model. */
+let sendingFollowUp = null;
+
+function finishQueueTurn(channel, success) {
+  if (sendingFollowUp?.channel === channel) {
+    const item = sendingFollowUp;
+    sendingFollowUp = null;
+    if (success) followUpQueue = followUpQueue.filter(q => q !== item);
+  }
+  const pending = followUpQueue.some(q => q.channel === channel);
+  if (pending && !success) {
+    pausedQueues.add(channel);
+    showToast(t('queue_paused'), 'warn');
+  }
+  renderQueueBanner();
+  if (pending && success && !pausedQueues.has(channel)) flushNextQueueItem(channel);
+}
+
 function enqueueFromComposer() {
   const prompt = $('chatPrompt').value.trim();
   if (!prompt && !uploadedFiles.length) return;
+  if (SLASH_COMMANDS.some(c => c.cmd === prompt.toLowerCase())) {
+    showToast(lang === 'zh' ? '快捷命令无法排队' : 'Slash commands cannot be queued', 'warn');
+    return;
+  }
   if (prompt.toLowerCase().startsWith('/compare ')) {
     showToast(lang === 'zh' ? '/compare 暂不支持加入排队，请等当前任务完成后发送' : '/compare cannot be queued while busy', 'warn');
     return;
@@ -3695,6 +3755,7 @@ function enqueueFromComposer() {
   }
   const channel = $('chatChannel').value.trim() || currentChannel || 'web-ui';
   const readyFiles = uploadedFiles.filter(f => f.path);
+  if (!prompt && !readyFiles.length) return;
   followUpQueue.push({
     id: 'q_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
     channel,
@@ -3714,32 +3775,36 @@ function enqueueFromComposer() {
 }
 
 function removeQueueItem(id) {
+  const removed = followUpQueue.find(q => q.id === id);
   followUpQueue = followUpQueue.filter(q => q.id !== id);
+  if (removed && !followUpQueue.some(q => q.channel === removed.channel)) pausedQueues.delete(removed.channel);
   renderQueueBanner();
 }
 
 function clearChannelQueue() {
   const ch = $('chatChannel').value.trim() || currentChannel || 'web-ui';
-  followUpQueue = followUpQueue.filter(q => q.channel !== ch);
+  pausedQueues.delete(ch);
+  followUpQueue = followUpQueue.filter(q => q.channel !== ch || q === sendingFollowUp);
   renderQueueBanner();
 }
 
 function flushNextQueueItem(channel) {
-  if (isAnyTaskRunning() || !token) return;
+  if (isAnyTaskRunning() || sendingFollowUp || !token) return;
   const targetCh = channel || $('chatChannel').value.trim() || currentChannel || 'web-ui';
   if (targetCh !== currentChannel) return;
   const idx = followUpQueue.findIndex(q => q.channel === targetCh);
   if (idx === -1) return;
-  const [next] = followUpQueue.splice(idx, 1);
-  renderQueueBanner();
-  sendChat(next);
+  pausedQueues.delete(targetCh);
+  sendingFollowUp = followUpQueue[idx];
+  sendChat(sendingFollowUp);
 }
 
 function renderQueueBanner() {
   const banner = $('queueBanner');
   if (!banner) return;
   const ch = $('chatChannel').value.trim() || currentChannel || 'web-ui';
-  const items = followUpQueue.filter(q => q.channel === ch);
+  const items = followUpQueue.filter(q => q.channel === ch && q !== sendingFollowUp);
+  banner.classList.toggle('paused', pausedQueues.has(ch));
   if (!items.length) {
     banner.classList.add('hidden');
     banner.innerHTML = '';
@@ -3750,7 +3815,8 @@ function renderQueueBanner() {
   const head = document.createElement('div');
   head.className = 'queue-head';
   const titleSpan = document.createElement('span');
-  titleSpan.textContent = `⏳ ${t('queue_title')} (${items.length})`;
+  titleSpan.id = 'queueTitle';
+  titleSpan.textContent = `${t('queue_title')} (${items.length})` + (pausedQueues.has(ch) ? ` · ${t('paused')}` : '');
   const headActs = document.createElement('div');
   headActs.style.cssText = 'display:flex;gap:6px;align-items:center;';
   if (!isAnyTaskRunning()) {
@@ -3774,13 +3840,16 @@ function renderQueueBanner() {
     row.className = 'queue-item';
     const txt = document.createElement('span');
     txt.className = 'queue-item-txt';
-    txt.textContent = `${i + 1}. ${it.displayPrompt || it.prompt || '[附件]'}`;
+    const attachments = it.files?.length ? ' · 📎 ' + it.files.length : '';
+    txt.textContent = `${i + 1}. ${it.displayPrompt || it.prompt || it.files?.[0]?.name || ''}${attachments}`;
     const meta = document.createElement('span');
     meta.className = 'queue-item-meta';
     meta.textContent = it.backend ? shortBackendName(it.backend) : '';
     const rm = document.createElement('button');
     rm.className = 'queue-act-btn';
     rm.textContent = '✕';
+    txt.title = txt.textContent;
+    rm.setAttribute('aria-label', `${t('remove_queued')} ${i + 1}`);
     rm.addEventListener('click', () => removeQueueItem(it.id));
     row.append(txt, meta, rm);
     list.appendChild(row);
@@ -3854,9 +3923,9 @@ function quoteSelectedText() {
 function copySelectedText() {
   const raw = lastSelectedText || (window.getSelection() ? window.getSelection().toString().trim() : '');
   if (!raw) return;
-  navigator.clipboard.writeText(raw).then(() => {
+  Promise.resolve().then(() => navigator.clipboard.writeText(raw)).then(() => {
     showToast(t('copied'), 'ok', 1400);
-  }).catch(() => {});
+  }).catch(() => showToast(t('copy_failed'), 'err'));
   try { window.getSelection().removeAllRanges(); } catch {}
   hideSelQuoteBar();
 }
@@ -3892,6 +3961,7 @@ async function runCompareChat(question) {
   const cmpTag = 'cmp-' + Date.now().toString(36).slice(-4);
   const localCtrls = [];
   const localJobIds = [];
+  let compareSucceeded = false;
 
   try {
     if (!availableBackends.length) {
@@ -3927,11 +3997,11 @@ async function runCompareChat(question) {
     activeCompareControllers = localCtrls;
     activeCompareJobIds = localJobIds;
     setSendingState(true);
+    renderQueueBanner();
     $('chatStatePill').classList.remove('hidden');
     $('chatStatePill').className = 'pill warn';
     $('chatStatePill').textContent = `⇄ ${t('compare_title')}...`;
 
-    let anyAborted = false;
 
     const runPane = async (backendInfo, suffix) => {
       const pane = document.createElement('div');
@@ -4041,8 +4111,8 @@ async function runCompareChat(question) {
         }
       } catch (e) {
         stopPaneTimer();
+        isOk = false;
         if (e && e.name === 'AbortError') {
-          anyAborted = true;
           statusEl.className = 'pane-status';
           statusEl.style.color = 'var(--text-3)';
           statusEl.textContent = `■ ${t('stopped')}`;
@@ -4078,21 +4148,20 @@ async function runCompareChat(question) {
             $('chatBackend').value = backendInfo.key;
             onBackendChange();
             adopt.textContent = t('compare_adopted');
-            showToast(lang === 'zh' ? `已切换为 ${shortBackendName(backendInfo.key)} 继续对话` : `Switched to ${shortBackendName(backendInfo.key)}`, 'ok');
           });
           rightActs.appendChild(adopt);
         }
         footEl.append(leftInfo, rightActs);
       }
+      return receivedDone && isOk && !ctrl.signal.aborted;
     };
 
-    await Promise.all([
+    const results = await Promise.all([
       runPane(pair[0], 'a'),
       runPane(pair[1], 'b')
     ]);
-    if (!anyAborted && channel === currentChannel && followUpQueue.some(q => q.channel === channel)) {
-      setTimeout(() => flushNextQueueItem(channel), 150);
-    }
+    compareSucceeded = results.every(Boolean);
+    if (!compareSucceeded && !localCtrls.some(c => c.signal.aborted)) showToast(t('failed'), 'err');
     return true;
   } finally {
     isStartingCompare = false;
@@ -4100,8 +4169,8 @@ async function runCompareChat(question) {
     if (activeCompareJobIds === localJobIds) activeCompareJobIds = [];
     $('chatStatePill').classList.add('hidden');
     setSendingState(false);
-    renderQueueBanner();
     scrollChatToBottom(false);
+    finishQueueTurn(channel, compareSucceeded);
   }
 }
 
@@ -4201,7 +4270,9 @@ async function compactContext() {
   const model = $('chatModel').value || '';
   const effort = 'low';
 
+  let compactSucceeded = false;
   isCompacting = true;
+  renderQueueBanner();
   $('chatStatePill').classList.remove('hidden');
   $('chatStatePill').textContent = t('compacting');
   $('chatStatePill').className = 'pill warn';
@@ -4259,6 +4330,7 @@ async function compactContext() {
       updateContextRing(newTok, (seedResp && seedResp.contextLimit) || 512000, seedResp && seedResp.usage, { backend, model: model || 'default' });
     }
     $('chatStatePill').classList.add('hidden');
+    compactSucceeded = true;
     showToast(t('compact_done'), 'ok', 3000);
     notifyTaskComplete(getConversationTitle(channel), true);
     loadSidebarSessions();
@@ -4268,10 +4340,7 @@ async function compactContext() {
     showToast(e.message || String(e), 'err');
   } finally {
     isCompacting = false;
-    renderQueueBanner();
-    if (channel === currentChannel && followUpQueue.some(q => q.channel === channel)) {
-      queueFlushTimer = setTimeout(() => { queueFlushTimer = null; flushNextQueueItem(channel); }, 150);
-    }
+    finishQueueTurn(channel, compactSucceeded);
   }
 }
 
@@ -4291,6 +4360,7 @@ async function resetChat() {
     note.className = 'msg-assistant';
     note.innerHTML = `<div class="reply-body"><p style="color:var(--text-2);">${esc(t('reset_done'))}</p></div>`;
     $('chatMessages').appendChild(note);
+    showToast(t('reset_done'), 'ok');
     updateScrollBottomBtn();
   } catch (e) {
     showToast(e.message, 'err');
@@ -4392,7 +4462,6 @@ async function sendChat(queuedOverride = null) {
   startElapsedTimer(tStart, footEl, backend || 'agy');
   let receivedDone = false;
   let turnSucceeded = false;
-  let wasAborted = false;
   try {
     let effectivePrompt = prompt || '请查看附件并回答。';
     const mentioned = (isQueued && queuedOverride.skipMemoryScan) ? [] : Array.from(effectivePrompt.matchAll(/@([^\s@]+)/g)).map(m => m[1]);
@@ -4496,7 +4565,8 @@ async function sendChat(queuedOverride = null) {
           });
           scrollBottomIfNear();
           notifyTaskComplete(getConversationTitle(channel), Boolean(payload.ok));
-          if (payload.ok) turnSucceeded = true;
+          turnSucceeded = payload.ok === true;
+          if (!turnSucceeded) showToast(t(payload.status === 'cancelled' ? 'stopped' : 'failed'), 'err');
           if (payload.ok && !customTitles[channel]) {
             autoSummarizeTitle(channel, displayPrompt, finalReply);
           }
@@ -4504,34 +4574,31 @@ async function sendChat(queuedOverride = null) {
       }
     }
     if (!receivedDone) {
+      showToast(t('interrupted'), 'err');
       $('chatStatePill').textContent = t('interrupted');
       $('chatStatePill').className = 'pill warn';
     }
   } catch (e) {
+    turnSucceeded = false;
     if (e && e.name === 'AbortError') {
-      wasAborted = true;
       $('chatStatePill').textContent = t('stopped');
       $('chatStatePill').className = 'pill';
       footEl.innerHTML = `<span style="color:var(--text-3);">■ ${esc(t('stopped'))}</span>`;
-      if (followUpQueue.some(q => q.channel === channel)) {
-        showToast(t('queue_paused'), 'warn', 2600);
-      }
     } else {
+      showToast(t('failed'), 'err');
       replySlot.innerHTML = `<div class="reply-body"><p style="color:var(--err);">${esc(e.message)}</p></div>`;
       $('chatStatePill').textContent = t('failed');
       $('chatStatePill').className = 'pill err';
     }
   } finally {
+    const success = receivedDone && turnSucceeded && !activeAbortController?.signal?.aborted;
     stopElapsedTimer();
     activeAbortController = null;
     activeJobId = null;
     activeChatChannel = null;
     setSendingState(false);
-    renderQueueBanner();
     loadSidebarSessions();
-    if (receivedDone && turnSucceeded && !wasAborted && channel === currentChannel && followUpQueue.some(q => q.channel === channel)) {
-      queueFlushTimer = setTimeout(() => { queueFlushTimer = null; flushNextQueueItem(channel); }, 150);
-    }
+    finishQueueTurn(channel, success);
   }
 }
 
@@ -4758,12 +4825,14 @@ async function refreshAll() {
   if (currentTab === 'memory') loadMemory();
 }
 
-$('tokenInput').value = token;
-applyI18n();
-applyDefaultChatSettingsToComposer();
-renderChannelTabs();
-applyTheme();
-refreshAll();
+document.addEventListener('DOMContentLoaded', () => {
+  $('tokenInput').value = token;
+  applyI18n();
+  applyDefaultChatSettingsToComposer();
+  renderChannelTabs();
+  applyTheme();
+  refreshAll();
+});
 </script>
 </body>
 </html>

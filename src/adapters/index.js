@@ -43,23 +43,23 @@ function getBinaryVersion(binPath, args, env) {
   }
 }
 
-function getBackendConfig(config = {}) {
+function getBackendConfig(config = {}, env = process.env) {
   return {
-    defaultBackend: normalizeBackend(config.defaultBackend || process.env.AGENT_BACKEND, 'agy'),
-    agyBin: config.agyBin || process.env.AGY_BIN || 'agy',
-    codexBin: config.codexBin || process.env.CODEX_BIN || 'codex',
-    codexModel: config.codexModel || process.env.CODEX_MODEL || '',
-    codexSandbox: config.codexSandbox || process.env.CODEX_SANDBOX || 'workspace-write',
-    codexFullAuto: String(config.codexFullAuto ?? process.env.CODEX_FULL_AUTO ?? 'true').toLowerCase() !== 'false',
-    codexExtraArgs: config.codexExtraArgs || process.env.CODEX_EXTRA_ARGS || '',
-    claudeBin: config.claudeBin || process.env.CLAUDE_BIN || 'claude',
-    claudeModel: config.claudeModel || process.env.CLAUDE_MODEL || '',
-    claudePermissionMode: config.claudePermissionMode || process.env.CLAUDE_PERMISSION_MODE || ''
+    defaultBackend: normalizeBackend(config.defaultBackend || env.AGENT_BACKEND, 'agy'),
+    agyBin: config.agyBin || env.AGY_BIN || 'agy',
+    codexBin: config.codexBin || env.CODEX_BIN || 'codex',
+    codexModel: config.codexModel || env.CODEX_MODEL || '',
+    codexSandbox: config.codexSandbox || env.CODEX_SANDBOX || 'workspace-write',
+    codexFullAuto: String(config.codexFullAuto ?? env.CODEX_FULL_AUTO ?? 'true').toLowerCase() !== 'false',
+    codexExtraArgs: config.codexExtraArgs || env.CODEX_EXTRA_ARGS || '',
+    claudeBin: config.claudeBin || env.CLAUDE_BIN || 'claude',
+    claudeModel: config.claudeModel || env.CLAUDE_MODEL || '',
+    claudePermissionMode: config.claudePermissionMode || env.CLAUDE_PERMISSION_MODE || ''
   };
 }
 
 function listBackends(config = {}, env = process.env) {
-  const cfg = getBackendConfig(config);
+  const cfg = getBackendConfig(config, env);
   const agyPath = resolveBinary(cfg.agyBin, env);
   const codexPath = resolveBinary(cfg.codexBin, env);
   const claudePath = resolveBinary(cfg.claudeBin, env);
@@ -100,13 +100,14 @@ function killChildTree(child) {
   } catch {
     try { child.kill('SIGTERM'); } catch {}
   }
-  setTimeout(() => {
+  const grace = setTimeout(() => {
     try {
       process.kill(-child.pid, 'SIGKILL');
     } catch {
       try { child.kill('SIGKILL'); } catch {}
     }
   }, 2000).unref();
+  child.once('close', () => clearTimeout(grace));
 }
 
 function extractTextFromClaudeContent(content) {
@@ -140,7 +141,7 @@ function runCodexTurn(opts) {
     onSpawn
   } = opts;
 
-  const cfg = getBackendConfig(config);
+  const cfg = getBackendConfig(config, env);
   const bin = resolveBinary(cfg.codexBin, env) || cfg.codexBin;
   const args = ['exec'];
 
@@ -368,7 +369,7 @@ function runClaudeCodeTurn(opts) {
     onSpawn
   } = opts;
 
-  const cfg = getBackendConfig(config);
+  const cfg = getBackendConfig(config, env);
   const bin = resolveBinary(cfg.claudeBin, env) || cfg.claudeBin;
   const args = ['--output-format', 'stream-json', '--verbose'];
 

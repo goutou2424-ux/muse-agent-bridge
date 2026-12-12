@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
+const { withFileLock } = require('./bridge/files');
+const { containsSensitiveData, redactSensitiveData } = require('./bridge/redaction');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -25,10 +27,10 @@ function parseDotEnv(filePath) {
   return env;
 }
 
-function getConfig() {
-  const fileEnv = parseDotEnv(ENV_FILE);
+function getConfig(env = process.env) {
+  const fileEnv = env === process.env ? parseDotEnv(ENV_FILE) : {};
   const pick = (key, fallback = '') => {
-    if (process.env[key] !== undefined && process.env[key] !== '') return process.env[key];
+    if (env[key] !== undefined && env[key] !== '') return env[key];
     if (fileEnv[key] !== undefined && fileEnv[key] !== '') return fileEnv[key];
     return fallback;
   };
@@ -82,7 +84,7 @@ function getConfig() {
   };
 }
 
-let running = false;
+const running = new Set();
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -109,38 +111,6 @@ function saveState(stateFile, state) {
   const tmp = `${stateFile}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(trimmed, null, 2) + '\n', 'utf8');
   fs.renameSync(tmp, stateFile);
-}
-
-function withFileLock(targetPath, fn, timeoutMs = 5000) {
-  const lockPath = `${targetPath}.lock`;
-  ensureDir(path.dirname(lockPath));
-  const deadline = Date.now() + timeoutMs;
-  let fd = null;
-  while (fd === null) {
-    try {
-      fd = fs.openSync(lockPath, 'wx');
-      fs.writeFileSync(fd, `${process.pid}\n`, 'utf8');
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      try {
-        const st = fs.statSync(lockPath);
-        if (Date.now() - st.mtimeMs > 30000) {
-          fs.unlinkSync(lockPath);
-          continue;
-        }
-      } catch {}
-      if (Date.now() >= deadline) {
-        throw new Error(`Timed out acquiring file lock: ${lockPath}`);
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-    }
-  }
-  try {
-    return fn();
-  } finally {
-    try { fs.closeSync(fd); } catch {}
-    try { fs.unlinkSync(lockPath); } catch {}
-  }
 }
 
 function loadMemoryGraph(memoryFile) {
@@ -349,40 +319,6 @@ function collectRecentChatTurns(cfg, state, lookbackHours = 24) {
   return turns;
 }
 
-const SENSITIVE_PATTERNS = [
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g,
-  /\bsk-[A-Za-z0-9_-]{12,}\b/g,
-  /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  /(?:api[_\s-]?key|x-token|access[_\s-]?token|refresh[_\s-]?token|token|secret|password|密码|验证码|otp|私钥)\s*[:：=]\s*\S{4,}/gi,
-  /\b\d{16,19}\b/g
-];
-
-function containsSensitiveData(text) {
-  const s = String(text || '');
-  return SENSITIVE_PATTERNS.some((re) => {
-    re.lastIndex = 0;
-    return re.test(s);
-  });
-}
-
-function redactSensitiveData(text) {
-  let out = String(text || '');
-  out = out.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]');
-  out = out.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g, '[REDACTED_PRIVATE_KEY]');
-  out = out.replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, '[REDACTED_KEY]');
-  out = out.replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g, '[REDACTED_GH_TOKEN]');
-  out = out.replace(/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, '[REDACTED_GH_TOKEN]');
-  out = out.replace(/\bAKIA[0-9A-Z]{16}\b/g, '[REDACTED_AWS_KEY]');
-  out = out.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[REDACTED_TOKEN]');
-  out = out.replace(/((?:api[_\s-]?key|x-token|access[_\s-]?token|refresh[_\s-]?token|token|secret|password|密码|验证码|otp|私钥)\s*[:：=]\s*)\S+/gi, '$1[REDACTED]');
-  out = out.replace(/\b\d{16,19}\b/g, '[REDACTED_NUMBER]');
-  return out;
-}
-
 async function callOpenAICompatible(cfg, systemPrompt, userPrompt) {
   const payload = {
     model: cfg.model,
@@ -456,13 +392,13 @@ function tryAcquireRunLock(lockPath, staleMs = 300000) {
 
 async function runDistill(options = {}) {
   const { dryRun = false, lookbackHours = 24, reason = 'manual', codexOnly = false } = options;
-  if (running) {
+  const cfg = getConfig(options.env);
+  if (running.has(cfg.dataDir)) {
     return { ok: true, skipped: true, reason: 'already_running', ...(codexOnly ? { source: 'codex' } : {}) };
   }
-  running = true;
+  running.add(cfg.dataDir);
   let releaseCodexLock = null;
   try {
-    const cfg = getConfig();
     if (codexOnly && !cfg.codexEnabled) {
       return { ok: true, skipped: true, reason: 'codex_disabled', source: 'codex', added: [] };
     }
@@ -664,7 +600,7 @@ Strict rules:
     };
   } finally {
     if (releaseCodexLock) releaseCodexLock();
-    running = false;
+    running.delete(cfg.dataDir);
   }
 }
 
@@ -718,4 +654,7 @@ if (require.main === module) {
   })();
 }
 
-module.exports = { runDistill };
+module.exports = {
+  runDistill, getConfig, containsSensitiveData, redactSensitiveData,
+  cleanTranscriptPrompt, parseJsonPayload, formatOffsetDate, collectRecentChatTurns
+};

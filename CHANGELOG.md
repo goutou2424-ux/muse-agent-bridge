@@ -2,6 +2,21 @@
 
 All notable changes to `muse-agent-bridge` are documented here.
 
+## [v0.4.0] - 2026-12-13
+
+### Architecture & Testing
+- **Modular Bridge Architecture (`src/bridge/`)**: Refactored the 2,664-line monolith in `src/bridge.js` into a clean 102-line entry point (`createBridgeServer()`) backed by 21 focused zero-dependency modules (config, auth, redaction, HTTP/SSE, routes, queue, runners, warm pool, jobs, ledgers, memory, outbox, quota, uploads).
+- **Zero-Dependency Automated Test Suite (`npm test`)**: Added 51 tests using Node.js built-in `node:test` and `node:assert/strict` covering unit tests (`bridge/*`, `adapters`, `codex-turns`, `distill`, UI queue/toast state) and ephemeral-port HTTP/SSE integration smoke tests.
+
+### Web UI Enhancements (`src/ui.html`)
+- **Follow-up Prompt Queue**: Enqueue follow-up prompts (with attachment & model snapshots) while a turn is actively streaming, with FIFO auto-dispatch, per-channel isolation, and pause/resume preservation on errors or aborts.
+- **Accessible Toast Notification Stack**: Responsive dark/light toast notifications with hover/focus pause, manual dismissal, and feedback across key actions.
+
+### Fixed & Hardened
+- Dynamic package version reporting on `GET /health` instead of a hardcoded version string.
+- Added `X-Content-Type-Options: nosniff` header on `GET /uploads/:name`.
+- Cleared child kill grace timers on process exit in `src/adapters/index.js` and added defensive optional chaining on abort signal checks in `src/ui.html`.
+
 ## [v0.3.1] - 2026-12-12
 
 ### Added
