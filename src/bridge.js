@@ -839,14 +839,28 @@ const warmWorkers = new Map();
 const MAX_WARM_WORKERS = Math.max(1, Number(process.env.MAX_WARM_WORKERS || 4));
 const MAX_WARM_LINE_BUF = 512 * 1024;
 
+function triggerAutoDistill(reason) {
+  if (!runMemoryDistill) return;
+  (async () => {
+    try {
+      await runMemoryDistill({ reason });
+    } catch (e) {
+      console.error('[bridge] auto memory distill error:', e && e.message ? e.message : e);
+    }
+    try {
+      await runMemoryDistill({ reason, codexOnly: true });
+    } catch (e) {
+      console.error('[bridge] auto codex distill error:', e && e.name ? e.name : e);
+    }
+  })();
+}
+
 function destroyWarmWorker(channel, reason = 'destroy', opts = {}) {
   const settleActive = opts.settleActive !== false;
   const w = warmWorkers.get(channel);
   if (!w) {
     if (runMemoryDistill && reason === 'reset') {
-      runMemoryDistill({ reason: 'warm-reset' }).catch((e) => {
-        console.error('[bridge] auto memory distill error:', e && e.message ? e.message : e);
-      });
+      triggerAutoDistill('warm-reset');
     }
     return;
   }
@@ -871,9 +885,7 @@ function destroyWarmWorker(channel, reason = 'destroy', opts = {}) {
     setTimeout(() => killProcessGroup(pid, 'SIGKILL'), 3000);
   }
   if (runMemoryDistill && (reason === 'idle-timeout' || reason === 'reset')) {
-    runMemoryDistill({ reason: `warm-${reason}` }).catch((e) => {
-      console.error('[bridge] auto memory distill error:', e && e.message ? e.message : e);
-    });
+    triggerAutoDistill(`warm-${reason}`);
   }
 }
 
@@ -2035,11 +2047,33 @@ async function handleRequest(req, res) {
     try {
       const raw = await readBody(req);
       const parsed = raw ? JSON.parse(raw) : {};
-      const result = await runMemoryDistill({
-        dryRun: parsed.dryRun === true,
-        lookbackHours: Number(parsed.lookbackHours) || 24,
-        reason: 'api'
-      });
+      const dryRun = parsed.dryRun === true;
+      const lookbackHours = Number(parsed.lookbackHours) || 24;
+      if (parsed.codexOnly === true) {
+        try {
+          const codexRes = await runMemoryDistill({ dryRun, lookbackHours, reason: 'api', codexOnly: true });
+          if (codexRes && typeof codexRes === 'object') {
+            delete codexRes.added;
+            codexRes.source = 'codex';
+          }
+          return json(res, 200, codexRes);
+        } catch (ce) {
+          return json(res, 500, { ok: false, source: 'codex', error: 'Codex distillation failed: ' + (ce && ce.name ? ce.name : 'Error') });
+        }
+      }
+      const result = await runMemoryDistill({ dryRun, lookbackHours, reason: 'api' });
+      if (parsed.includeCodex !== false) {
+        try {
+          const codexRes = await runMemoryDistill({ dryRun, lookbackHours, reason: 'api', codexOnly: true });
+          if (codexRes && typeof codexRes === 'object' && codexRes.reason !== 'codex_disabled') {
+            delete codexRes.added;
+            codexRes.source = 'codex';
+            result.codex = codexRes;
+          }
+        } catch (ce) {
+          result.codex = { ok: false, source: 'codex', error: 'Codex distillation failed: ' + (ce && ce.name ? ce.name : 'Error') };
+        }
+      }
       return json(res, 200, result);
     } catch (e) {
       return json(res, 500, { error: String(e.message || e) });

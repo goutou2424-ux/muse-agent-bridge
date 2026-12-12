@@ -2,8 +2,10 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFile } = require('child_process');
+const codexTurns = require('./codex-turns');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const ENV_FILE = path.resolve(process.env.ENV_FILE || path.join(ROOT_DIR, '.env'));
@@ -41,6 +43,21 @@ function getConfig() {
     .map(d => path.resolve(d));
   const sinceRaw = pick('DISTILL_TRANSCRIPT_SINCE', '');
   const transcriptSinceMs = sinceRaw ? (Date.parse(sinceRaw) || 0) : 0;
+  const codexSinceRaw = pick('CODEX_DISTILL_SINCE', '');
+  let codexSinceMs = 0;
+  if (codexSinceRaw) {
+    codexSinceMs = Date.parse(codexSinceRaw);
+    if (!Number.isFinite(codexSinceMs)) {
+      throw new Error('Invalid CODEX_DISTILL_SINCE timestamp');
+    }
+  }
+  const codexSessionsDir = path.resolve(
+    codexTurns.expandHome(pick('CODEX_SESSIONS_DIR', path.join(os.homedir(), '.codex', 'sessions')))
+  );
+  const codexStateFile = path.resolve(
+    codexTurns.expandHome(pick('CODEX_DISTILL_STATE_FILE', path.join(dataDir, 'distill-codex-state.json')))
+  );
+  const codexEnabled = /^(true|1|yes|on)$/i.test(pick('CODEX_DISTILL_ENABLED', 'false').trim());
 
   return {
     dataDir,
@@ -48,6 +65,10 @@ function getConfig() {
     chatSessionFile: path.resolve(pick('CHAT_SESSION_FILE', path.join(dataDir, 'chat-session.json'))),
     transcriptDirs,
     transcriptSinceMs,
+    codexSessionsDir,
+    codexStateFile,
+    codexSinceMs,
+    codexEnabled,
     stateFile: path.resolve(pick('DISTILL_STATE_FILE', path.join(dataDir, 'distill-state.json'))),
     memoryFile: path.resolve(pick('MEMORY_FILE', path.join(dataDir, 'memory.json'))),
     notifyBin: pick('DISTILL_NOTIFY_BIN', path.join(ROOT_DIR, 'scripts', 'notify.sh')),
@@ -408,44 +429,104 @@ function parseJsonPayload(raw) {
   return { valid: false, additions: [] };
 }
 
+function tryAcquireRunLock(lockPath, staleMs = 300000) {
+  ensureDir(path.dirname(lockPath));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = fs.openSync(lockPath, 'wx', 0o600);
+      fs.writeFileSync(fd, `${process.pid}\n`, 'utf8');
+      fs.closeSync(fd);
+      return () => {
+        try { fs.unlinkSync(lockPath); } catch {}
+      };
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try {
+        const st = fs.statSync(lockPath);
+        if (Date.now() - st.mtimeMs > staleMs) {
+          fs.unlinkSync(lockPath);
+          continue;
+        }
+      } catch {}
+      return null;
+    }
+  }
+  return null;
+}
+
 async function runDistill(options = {}) {
-  const { dryRun = false, lookbackHours = 24, reason = 'manual' } = options;
+  const { dryRun = false, lookbackHours = 24, reason = 'manual', codexOnly = false } = options;
   if (running) {
-    return { ok: true, skipped: true, reason: 'already_running' };
+    return { ok: true, skipped: true, reason: 'already_running', ...(codexOnly ? { source: 'codex' } : {}) };
   }
   running = true;
+  let releaseCodexLock = null;
   try {
     const cfg = getConfig();
+    if (codexOnly && !cfg.codexEnabled) {
+      return { ok: true, skipped: true, reason: 'codex_disabled', source: 'codex', added: [] };
+    }
+    if (codexOnly) {
+      releaseCodexLock = tryAcquireRunLock(`${cfg.codexStateFile}.run.lock`);
+      if (!releaseCodexLock) {
+        return { ok: true, skipped: true, reason: 'already_running', source: 'codex', added: [] };
+      }
+    }
     if (!cfg.apiKey) {
       throw new Error('Missing DISTILL_API_KEY (set via environment variable or .env)');
     }
 
-    const state = loadState(cfg.stateFile);
-    const bridgeTurns = collectRecentChatTurns(cfg, state, lookbackHours);
-    const transcriptTurns = collectRecentTranscriptTurns(cfg, state, lookbackHours);
-    const turns = [...bridgeTurns, ...transcriptTurns]
-      .sort((a, b) => a.ts - b.ts)
-      .slice(0, cfg.maxTurns);
+    const state = codexOnly ? codexTurns.loadCodexState(cfg.codexStateFile) : loadState(cfg.stateFile);
+    const turns = codexOnly
+      ? await codexTurns.collect(state, {
+          root: cfg.codexSessionsDir,
+          sinceMs: cfg.codexSinceMs,
+          lookbackHours,
+          maxTurns: cfg.maxTurns,
+          tzOffsetHours: cfg.tzOffsetHours
+        })
+      : [...collectRecentChatTurns(cfg, state, lookbackHours), ...collectRecentTranscriptTurns(cfg, state, lookbackHours)]
+          .sort((a, b) => a.ts - b.ts)
+          .slice(0, cfg.maxTurns);
 
     if (turns.length === 0) {
-      return { ok: true, skipped: true, reason: 'no_new_turns', added: [] };
+      return { ok: true, skipped: true, reason: 'no_new_turns', ...(codexOnly ? { source: 'codex' } : {}), added: [] };
     }
 
     const graph = loadMemoryGraph(cfg.memoryFile);
-    const entities = graph.filter(x => x.type === 'entity');
+    const entities = graph.filter(x => x.type === 'entity' && (!codexOnly || !codexTurns.sensitive(x.name)));
     if (entities.length === 0) {
-      return { ok: true, skipped: true, reason: 'no_entities_in_memory', added: [] };
+      return { ok: true, skipped: true, reason: 'no_entities_in_memory', ...(codexOnly ? { source: 'codex' } : {}), added: [] };
     }
 
     const entityNames = entities.map(e => redactSensitiveData(e.name));
     const existingSummary = entities.map(e => {
-      const obs = (e.observations || []).slice(-12).map(o => `  - ${redactSensitiveData(o)}`).join('\n');
+      const obs = (e.observations || [])
+        .slice(-12)
+        .filter(o => !codexOnly || !codexTurns.sensitive(o))
+        .map(o => `  - ${redactSensitiveData(o)}`)
+        .join('\n');
       return `[${redactSensitiveData(e.name)} (${redactSensitiveData(e.entityType || 'Note')})]\n${obs}`;
     }).join('\n\n');
 
     const safeTurns = turns.filter(t => !/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(`${t.prompt}\n${t.reply}`));
     if (safeTurns.length === 0) {
-      return { ok: true, skipped: true, reason: 'all_turns_sensitive', added: [] };
+      if (!dryRun && !codexOnly) {
+        const bridgeBatch = turns.filter(t => t.source === 'bridge');
+        const transcriptBatch = turns.filter(t => t.source === 'transcript');
+        const newBridgeIds = bridgeBatch.map(t => t.id);
+        const newTranscriptIds = transcriptBatch.map(t => t.id);
+        const maxBridgeTs = bridgeBatch.length > 0 ? Math.max(...bridgeBatch.map(t => t.ts)) : 0;
+        const maxTranscriptTs = transcriptBatch.length > 0 ? Math.max(...transcriptBatch.map(t => t.ts)) : 0;
+        saveState(cfg.stateFile, {
+          lastDistilledAt: maxBridgeTs > 0 ? new Date(maxBridgeTs).toISOString() : (state.lastDistilledAt || null),
+          processedJobIds: [...new Set([...(state.processedJobIds || []), ...newBridgeIds])],
+          lastTranscriptDistilledAt: maxTranscriptTs > 0 ? new Date(maxTranscriptTs).toISOString() : (state.lastTranscriptDistilledAt || null),
+          processedTranscriptTurnIds: [...new Set([...(state.processedTranscriptTurnIds || []), ...newTranscriptIds])],
+          lastRunSummary: state.lastRunSummary || null
+        });
+      }
+      return { ok: true, skipped: true, reason: 'all_turns_sensitive', ...(codexOnly ? { source: 'codex' } : {}), added: [] };
     }
 
     if (dryRun && !options.callApi) {
@@ -453,6 +534,7 @@ async function runDistill(options = {}) {
         ok: true,
         dryRun: true,
         reason,
+        ...(codexOnly ? { source: 'codex' } : {}),
         model: cfg.model,
         turnsScanned: safeTurns.length,
         addedCount: 0,
@@ -508,6 +590,9 @@ Strict rules:
         if (!text || text.length < 8) continue;
         if (!validEntitySet.has(entityName)) continue;
         if (containsSensitiveData(text)) continue;
+        if (codexOnly && (codexTurns.sensitive(text) || text.length > 120 || (!text.startsWith(`${todayStr}:`) && !text.startsWith(`${todayStr}：`)))) {
+          continue;
+        }
 
         const entity = latestEntities.find(e => e.name === entityName);
         if (!entity) continue;
@@ -534,42 +619,51 @@ Strict rules:
           if (child && typeof child.unref === 'function') child.unref();
         } catch {}
       }
-      const bridgeBatch = turns.filter(t => t.source === 'bridge');
-      const transcriptBatch = turns.filter(t => t.source === 'transcript');
-      const newBridgeIds = bridgeBatch.map(t => t.id);
-      const newTranscriptIds = transcriptBatch.map(t => t.id);
-      const maxBridgeTs = bridgeBatch.length > 0 ? Math.max(...bridgeBatch.map(t => t.ts)) : 0;
-      const maxTranscriptTs = transcriptBatch.length > 0 ? Math.max(...transcriptBatch.map(t => t.ts)) : 0;
-      const nextState = {
-        lastDistilledAt: maxBridgeTs > 0 ? new Date(maxBridgeTs).toISOString() : (state.lastDistilledAt || null),
-        processedJobIds: [...new Set([...(state.processedJobIds || []), ...newBridgeIds])],
-        lastTranscriptDistilledAt: maxTranscriptTs > 0 ? new Date(maxTranscriptTs).toISOString() : (state.lastTranscriptDistilledAt || null),
-        processedTranscriptTurnIds: [...new Set([...(state.processedTranscriptTurnIds || []), ...newTranscriptIds])],
-        lastRunSummary: {
-          at: new Date().toISOString(),
-          reason,
-          model: cfg.model,
-          turnsScanned: turns.length,
-          bridgeTurns: newBridgeIds.length,
-          transcriptTurns: newTranscriptIds.length,
-          addedCount: added.length,
-          usage
-        }
-      };
-      saveState(cfg.stateFile, nextState);
+      if (codexOnly) {
+        withFileLock(cfg.codexStateFile, () => {
+          const latestCodexState = codexTurns.loadCodexState(cfg.codexStateFile);
+          codexTurns.commit(cfg.codexStateFile, latestCodexState, safeTurns);
+        });
+      } else {
+        const bridgeBatch = turns.filter(t => t.source === 'bridge');
+        const transcriptBatch = turns.filter(t => t.source === 'transcript');
+        const newBridgeIds = bridgeBatch.map(t => t.id);
+        const newTranscriptIds = transcriptBatch.map(t => t.id);
+        const maxBridgeTs = bridgeBatch.length > 0 ? Math.max(...bridgeBatch.map(t => t.ts)) : 0;
+        const maxTranscriptTs = transcriptBatch.length > 0 ? Math.max(...transcriptBatch.map(t => t.ts)) : 0;
+        const nextState = {
+          lastDistilledAt: maxBridgeTs > 0 ? new Date(maxBridgeTs).toISOString() : (state.lastDistilledAt || null),
+          processedJobIds: [...new Set([...(state.processedJobIds || []), ...newBridgeIds])],
+          lastTranscriptDistilledAt: maxTranscriptTs > 0 ? new Date(maxTranscriptTs).toISOString() : (state.lastTranscriptDistilledAt || null),
+          processedTranscriptTurnIds: [...new Set([...(state.processedTranscriptTurnIds || []), ...newTranscriptIds])],
+          lastRunSummary: {
+            at: new Date().toISOString(),
+            reason,
+            model: cfg.model,
+            turnsScanned: safeTurns.length,
+            bridgeTurns: newBridgeIds.length,
+            transcriptTurns: newTranscriptIds.length,
+            addedCount: added.length,
+            usage
+          }
+        };
+        saveState(cfg.stateFile, nextState);
+      }
     }
 
     return {
       ok: true,
       dryRun,
       reason,
+      ...(codexOnly ? { source: 'codex' } : {}),
       model: cfg.model,
-      turnsScanned: turns.length,
+      turnsScanned: safeTurns.length,
       addedCount: added.length,
       added,
       usage
     };
   } finally {
+    if (releaseCodexLock) releaseCodexLock();
     running = false;
   }
 }
@@ -577,17 +671,51 @@ Strict rules:
 if (require.main === module) {
   const args = process.argv.slice(2);
   const dryRun = args.includes('--dry-run');
+  const codexOnlyFlag = args.includes('--codex-only');
   const hIdx = args.indexOf('--hours');
   const lookbackHours = hIdx !== -1 ? Number(args[hIdx + 1]) || 24 : 24;
-  runDistill({ dryRun, lookbackHours, reason: 'cli' })
-    .then(res => {
+  const rIdx = args.indexOf('--reason');
+  const reason = rIdx !== -1 && args[rIdx + 1] ? args[rIdx + 1] : 'cli';
+  (async () => {
+    if (codexOnlyFlag) {
+      try {
+        const res = await runDistill({ dryRun, lookbackHours, reason, codexOnly: true });
+        if (res && typeof res === 'object') {
+          delete res.added;
+          res.source = 'codex';
+        }
+        console.log(JSON.stringify(res, null, 2));
+        if (!res.ok) process.exitCode = 1;
+      } catch (err) {
+        console.error(JSON.stringify({ ok: false, error: `Codex distillation failed: ${err.name || 'Error'}` }));
+        process.exitCode = 1;
+      }
+      return;
+    }
+
+    // Regular source (+ optional nested codex summary when invoked without flags, keeping stdout a single valid JSON object)
+    try {
+      const res = await runDistill({ dryRun, lookbackHours, reason, codexOnly: false });
+      if (args.length === 0) {
+        try {
+          const codexRes = await runDistill({ dryRun, lookbackHours, reason, codexOnly: true });
+          if (codexRes && codexRes.reason !== 'codex_disabled') {
+            delete codexRes.added;
+            codexRes.source = 'codex';
+            res.codex = codexRes;
+          }
+        } catch (ce) {
+          res.codex = { ok: false, source: 'codex', error: `Codex distillation failed: ${ce.name || 'Error'}` };
+          process.exitCode = 1;
+        }
+      }
       console.log(JSON.stringify(res, null, 2));
-      process.exit(0);
-    })
-    .catch(err => {
+      if (!res.ok) process.exitCode = 1;
+    } catch (err) {
       console.error(JSON.stringify({ ok: false, error: err.message }));
-      process.exit(1);
-    });
+      process.exitCode = 1;
+    }
+  })();
 }
 
 module.exports = { runDistill };
