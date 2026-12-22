@@ -8,6 +8,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](package.json)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen.svg)](package.json)
+[![Tests](https://img.shields.io/badge/Tests-71%20passing-22c55e.svg)](package.json)
+
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-64748b.svg)](#30-second-quick-start)
+[![Works With](https://img.shields.io/badge/Works%20With-Meta%20Muse%20%7C%20Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-7c3aed.svg)](docs/meta-muse-guide.md)
 [![GitHub Stars](https://img.shields.io/github/stars/goutou2424-ux/muse-agent-bridge?style=social)](https://github.com/goutou2424-ux/muse-agent-bridge/stargazers)
 
 **English** | [简体中文](README_CN.md) | [Meta Muse Setup Guide](docs/meta-muse-guide.md) | [Skill Template](examples/meta-muse-skill.md) | [Changelog](CHANGELOG.md)
@@ -36,6 +40,13 @@
    Important decisions and pitfalls from your coding sessions are automatically saved into one shared memory file and cleaned up nightly with automatic backups, so Meta Muse and your coding agents always share the same context.
 3. **Works Standalone Without Meta Muse**:
    Open the built-in bilingual Web Console in any desktop or phone browser to chat, switch AI backends, compare two AIs side by side (`/compare`), and check live thinking progress & remaining quotas.
+
+### Two Ways to Run It
+
+| Setup | Best For | How It Works |
+| :--- | :--- | :--- |
+| **Your Own PC ($0 Cost)** | Quick start without renting a VPS | Run directly on your **macOS / Linux / Windows** computer with free Tailscale—accessible from your phone whenever your PC is awake |
+| **Cloud VPS / Home Mini PC (24/7)** | Always-on mobile control & nightly cron jobs | Run on any Linux VPS, Mac mini, old laptop, or NAS (`systemd` / Docker Compose)—works even when your laptop is closed |
 
 ---
 

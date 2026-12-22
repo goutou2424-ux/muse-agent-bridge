@@ -2,7 +2,11 @@
 
 用手机上的 **Meta Muse** 当总指挥，通过内网（Tailscale / WireGuard）远程操控家里电脑或服务器上的 **Antigravity (`agy`)**、**OpenAI Codex CLI (`codex`)** 和 **Claude Code (`claude-code`)**，并让它们与 Muse **双向共享同一份长期记忆**。
 
-> 没有 Meta Muse 也能直接用：启动服务后打开 `http://127.0.0.1:8787/ui` 即可使用内置中英双语 Web 控制台。
+> **两种部署方式任选**：
+> - **本地电脑版（零成本）**：直接装在自己日常用的 **macOS / Windows / Linux** 电脑上 + 免费 Tailscale，电脑开着手机就能连。
+> - **云服务器 / 小主机版（24 小时在线）**：装在 Linux 云服务器、家里旧笔记本、Mac mini 或 NAS 上，电脑关机合盖也能随时手机派活、凌晨自动整理记忆。
+>
+> **没有 Meta Muse 也能直接用**：启动服务后打开 `http://127.0.0.1:8787/ui` 即可使用内置中英双语 Web 控制台。
 
 ---
 

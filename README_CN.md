@@ -8,6 +8,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)](package.json)
 [![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen.svg)](package.json)
+[![Tests](https://img.shields.io/badge/Tests-71%20passing-22c55e.svg)](package.json)
+
+[![支持系统](https://img.shields.io/badge/支持系统-macOS%20%7C%20Linux%20%7C%20Windows-64748b.svg)](#30-秒快速上手)
+[![支持AI](https://img.shields.io/badge/支持-Meta%20Muse%20%7C%20Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-7c3aed.svg)](docs/meta-muse-guide-cn.md)
 [![GitHub Stars](https://img.shields.io/github/stars/goutou2424-ux/muse-agent-bridge?style=social)](https://github.com/goutou2424-ux/muse-agent-bridge/stargazers)
 
 [English](README.md) | **简体中文** | [Meta Muse 接入保姆级教程](docs/meta-muse-guide-cn.md) | [Skill 模板](examples/meta-muse-skill.md) | [更新日志](CHANGELOG.md)
@@ -36,6 +40,13 @@
    电脑上聊过的项目配置、踩过的坑，系统会自动整理进同一份共享记忆文件，每天晚上还会自动帮你去重归档并留好备份；手机上问 Meta Muse 时它直接就知道最新情况，而且不需要装 Docker 或数据库。
 3. **没有 Meta Muse 也能直接用**：
    自带一个打开就能用的中英双语网页控制台，电脑和手机浏览器都能直接聊、切不同 AI、同时让两个 AI 对比回答、看思考进度和剩余额度。
+
+### 两种部署方式任选
+
+| 方式 | 适合谁 | 说明 |
+| :--- | :--- | :--- |
+| **本地电脑直装（零成本）** | 想先免费体验、平时电脑常开的人 | 直接装在自己的 **macOS / Windows / Linux** 电脑上 + 免费 Tailscale，电脑开着手机就能连 |
+| **云服务器 / 小主机（24 小时在线）** | 想电脑关机合盖也能随时手机派活、自动后台整理记忆 | 装在任意 Linux 云服务器、家里旧笔记本、Mac mini 或 NAS 上，支持 `systemd` 与 Docker Compose |
 
 ---
 

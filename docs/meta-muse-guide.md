@@ -2,6 +2,10 @@
 
 Use **Meta Muse** on your phone as a lightweight commander to remotely control desktop CLI AI agents (**Antigravity `agy`**, **OpenAI Codex CLI `codex`**, and **Claude Code `claude-code`**) over your private network, while sharing a single auto-maintained long-term memory graph.
 
+> **Two ways to host it:**
+> - **Your own PC ($0 cost)**: Run directly on your **macOS / Windows / Linux** machine with free Tailscale (accessible from your phone whenever your PC is awake).
+> - **Cloud VPS / always-on mini PC (24/7)**: Run on any Linux VPS, Mac mini, old laptop, or NAS so mobile dispatch and nightly memory dreaming keep working even when your laptop is closed.
+>
 > **Works standalone too:** Don't use Meta Muse? Open `http://127.0.0.1:8787/ui` for the built-in bilingual Web Console with full mobile support.
 
 ---
