@@ -19,10 +19,11 @@
 ## 界面预览
 
 <p align="center">
-  <img src="docs/images/ui-console-dark.png" alt="Muse Agent Bridge Web 控制台（深色模式）" width="100%" />
+  <img src="docs/images/ui-console-dark.png" alt="Muse Agent Bridge v0.5.0 Web 控制台（深色玻璃模式）" width="100%" />
 </p>
 <p align="center">
-  <img src="docs/images/ui-memory-light.png" alt="共享 MCP 记忆图谱（浅色模式）" width="100%" />
+  <img src="docs/images/ui-memory-light.png" alt="共享 MCP 记忆图谱（暖纸浅色模式）" width="69%" valign="top" />
+  <img src="docs/images/ui-mobile-light.png" alt="移动端上下文与配额底部抽屉（暖纸浅色模式）" width="28%" valign="top" />
 </p>
 
 ---
@@ -58,9 +59,9 @@ flowchart LR
 
 ## 核心特性
 
-- **零 npm 依赖**：纯 Node.js 18+ 内置模块运行，克隆下来填好 `.env` 就能直接启动。
+- **零 npm 依赖 + 53 项内置自动化测试**：纯 Node.js 18+ 内置模块运行，模块化 `src/bridge/` 架构并自带 `node:test` 单元与 HTTP/SSE 集成测试（`npm test`）。
 - **可插拔多 CLI 后端（`src/adapters/`）**：同时支持 **Antigravity (`agy`)**、**OpenAI Codex CLI (`codex`)** 与 **Claude Code (`claude-code`)**，可按请求或直接在网页端切换（`GET /backends`）。
-- **内置中英双语 Web 控制台（`GET /ui`）**：支持深浅色切换、多频道对话侧栏、`Ctrl+K` 快捷搜索、`@memory` 记忆引用、`/compare` 多 Agent 对比审查、SSE 实时活动时间线、附件上传预览与一键蒸馏。
+- **内置中英双语 Web 控制台（`GET /ui`，v0.5.0）**：支持**深色玻璃 / 暖纸浅色**双主题、桌面悬浮弹层与手机全宽底部抽屉自适应的**上下文与 3 列横排配额面板**、实时流光思考胶囊与无框执行时间线、红绿 `diff` 代码块高亮、时间分组侧栏（行内重命名与删除撤销）、`Ctrl+K` 快捷搜索、`@memory` 引用、`/compare` 并行多模型对比、追问排队、刷新自动续流、附件预览与一键蒸馏。
 - **常驻热会话与安全取消**：按频道复用常驻进程减少冷启动延迟，空闲自动回收，支持 `POST /jobs/:id/cancel` 随时中止任务。
 - **任务账本与防重续跑（`src/ledger-cli.js`）**：记录步骤状态、产物与幂等策略（`safe_retry` / `verify_before_retry` / `once_only`），长任务中断后可安全续跑。
 - **共享 MCP 记忆图谱**：在跨进程文件锁保护下直接读写 `@modelcontextprotocol/server-memory` JSONL 文件，让手机端、网页端和终端 Agent 共用同一份长期记忆。

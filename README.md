@@ -19,10 +19,11 @@
 ## Preview
 
 <p align="center">
-  <img src="docs/images/ui-console-dark.png" alt="Muse Agent Bridge Web Console (Dark Mode)" width="100%" />
+  <img src="docs/images/ui-console-dark.png" alt="Muse Agent Bridge v0.5.0 Web Console (Dark Glass Mode)" width="100%" />
 </p>
 <p align="center">
-  <img src="docs/images/ui-memory-light.png" alt="Shared MCP Memory Graph (Light Mode)" width="100%" />
+  <img src="docs/images/ui-memory-light.png" alt="Shared MCP Memory Graph (Warm Paper Light Mode)" width="69%" valign="top" />
+  <img src="docs/images/ui-mobile-light.png" alt="Mobile Context & Quota Bottom Sheet (Warm Paper Light Mode)" width="28%" valign="top" />
 </p>
 
 ---
@@ -58,9 +59,9 @@ flowchart LR
 
 ## Key Features
 
-- **Zero npm Dependencies**: Runs on pure Node.js 18+ built-in modules. Clone, configure `.env`, and run.
+- **Zero npm Dependencies & 53 Built-in Tests**: Runs on pure Node.js 18+ built-in modules with a modular `src/bridge/` architecture and automated `node:test` unit + HTTP/SSE integration coverage (`npm test`).
 - **Pluggable CLI Backends (`src/adapters/`)**: Switch between **Antigravity (`agy`)**, **OpenAI Codex CLI (`codex`)**, and **Claude Code (`claude-code`)** per request or from the UI (`GET /backends`).
-- **Built-in Bilingual Web Console (`GET /ui`)**: Dark/light themes, multi-channel sidebar, `Ctrl+K` command palette, `@memory` mentions, `/compare` multi-agent review, live SSE activity timeline, attachment upload/preview, and one-click memory distillation.
+- **Built-in Bilingual Web Console (`GET /ui`, v0.5.0)**: Dual **Dark Glass & Warm Paper Light** themes, responsive desktop popover / mobile bottom sheet for **Context & 3-column Model Quota**, live animated thinking pill & borderless execution timeline, red/green `diff` blocks, grouped history with inline rename & undo delete, `Ctrl+K` command palette, `@memory` mentions, `/compare` parallel multi-agent review, follow-up queue, SSE reload resume, attachment upload/preview, and one-click memory distillation.
 - **Warm Stream Sessions & Safe Cancellation**: Reuses per-channel warm workers to avoid cold starts, with idle reaping and `POST /jobs/:id/cancel`.
 - **Task Ledger & Crash-Safe Resume (`src/ledger-cli.js`)**: Tracks step status, artifacts, and idempotency rules (`safe_retry` / `verify_before_retry` / `once_only`) so multi-step jobs can resume safely.
 - **Shared MCP Memory Graph**: Reads and writes `@modelcontextprotocol/server-memory` JSONL directly under a cross-process file lock.
