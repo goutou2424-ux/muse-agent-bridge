@@ -74,6 +74,9 @@ function createJobRoutes({ config, store, streams, queue }) {
         backend: job.backend || 'agy',
         status: job.status,
         steps: job.steps || [],
+        planSteps: Array.isArray(job.planSteps) ? job.planSteps : [],
+        focus: job.focus || '',
+        partialReply: typeof job.partialReply === 'string' ? job.partialReply : '',
         startedAt: job.startedAt
       });
       if (job.status === 'done' || job.status === 'error' || job.status === 'cancelled') {

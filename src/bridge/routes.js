@@ -40,6 +40,34 @@ function createRoutes(services) {
       return res.end(fs.readFileSync(UI_HTML_PATH, 'utf8'));
     }
 
+    if (req.method === 'GET' && url.pathname === '/ui/manifest.json') {
+      res.writeHead(200, {
+        'Content-Type': 'application/manifest+json; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      return res.end(JSON.stringify({
+        name: 'Muse Bridge',
+        short_name: 'Muse',
+        description: 'Self-hosted remote chat UI for CLI AI agents',
+        start_url: '/ui',
+        scope: '/ui',
+        display: 'standalone',
+        background_color: '#07090E',
+        theme_color: '#07090E',
+        icons: [{ src: '/ui/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }]
+      }));
+    }
+
+    if (req.method === 'GET' && url.pathname === '/ui/icon.svg') {
+      res.writeHead(200, {
+        'Content-Type': 'image/svg+xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=86400',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#6366F1"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="#07090E"/><path d="M15 46V18h7.5l9.5 14.2L41.5 18H49v28h-7V30.4L34.2 42h-4.4L22 30.4V46h-7z" fill="url(#g)"/></svg>');
+    }
+
     if (req.method === 'GET' && url.pathname === '/health') {
       const cdpOk = await checkChromeCdp(CHROME_CDP_URL);
       return json(res, 200, {

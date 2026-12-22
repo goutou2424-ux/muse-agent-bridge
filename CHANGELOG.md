@@ -2,6 +2,18 @@
 
 All notable changes to `muse-agent-bridge` are documented here.
 
+## [v0.5.0] - 2026-12-22
+
+### Web UI Redesign (`src/ui.html`)
+- **Dual-Theme Aesthetic & Borderless Chat Flow**: Refined Dark Glass and Warm Paper Light themes with borderless assistant responses, clean 48px single-row header, unified 4-control floating composer, and red/green syntax-tinted `diff` code blocks.
+- **Responsive Context & Horizontal Model Quota Panel**: Anchored desktop popover (`>860px`) and full-width mobile bottom sheet (`≤860px`) featuring a single segmented context bar (cached vs fresh), compact 3-column horizontal model quota matrix (`5h` / `Weekly` with micro-bars and active backend highlighted first), collapsible reset times, and one-click context compaction.
+- **Borderless Thinking & Execution Timeline with Live Animations**: Instant `0.0s` breathing thinking pill (`✦ 正在思考 · Xs`) with subtle sparkle pulse, text shimmer, live 100ms elapsed counter, and `prefers-reduced-motion` support; filters internal placeholder steps (`Codex Session` / `Thinking...`), preserves failed/cancelled error states, and renders full reasoning summaries and monochrome SVG tool steps cleanly.
+- **Sidebar, Search & Mobile Ergonomics**: Grouped conversation history (`Pinned` / `Today` / `Yesterday` / `Last 7 Days` / `Older`) with inline rename, 5-second undo delete toast, grouped `Ctrl+K` command palette, mobile `⋯` session actions, draft persistence, message edit/regenerate, and actionable error callouts (`Retry` / `Switch Backend`).
+
+### Bridge Stream & Route Enhancements
+- **Live Stream Resume Snapshot (`src/bridge/job-routes.js`, `src/bridge/routes.js`)**: Include `partialReply`, `planSteps`, and `focus` in the SSE `init` payload for seamless reload reattachment, plus parallel execution support for side-by-side `/compare`.
+- **Automated Regression Coverage**: Expanded zero-dependency test suite (`npm test`) to **53 passing tests** across unit and integration suites (`test/unit/ui.test.js`, `test/integration/server.test.js`).
+
 ## [v0.4.0] - 2026-12-13
 
 ### Architecture & Testing

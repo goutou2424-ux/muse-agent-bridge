@@ -69,6 +69,19 @@ test('health and UI are public, scripts compile, CSP and accessible queue/toast 
   assert.ok(!html.includes(token));
   new Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
   assert.equal((await request('/ui/', undefined, {})).status, 200);
+
+  const manifestRes = await request('/ui/manifest.json', undefined, {});
+  assert.equal(manifestRes.status, 200);
+  assert.match(manifestRes.headers.get('content-type'), /application\/manifest\+json/);
+  const manifest = await manifestRes.json();
+  assert.equal(manifest.start_url, '/ui');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length > 0);
+
+  const iconRes = await request('/ui/icon.svg', undefined, {});
+  assert.equal(iconRes.status, 200);
+  assert.match(iconRes.headers.get('content-type'), /image\/svg\+xml/);
+  assert.match(await iconRes.text(), /<svg/);
 });
 
 test('authentication, unknown routes, invalid input and body limits', async t => {
@@ -219,4 +232,31 @@ test('distillation endpoint passes dry-run options and suppresses Codex addition
     { dryRun: true, lookbackHours: 3, reason: 'api', codexOnly: true }
   ]);
   assert.deepEqual(result.codex, { ok: true, source: 'codex' });
+});
+
+test('job stream init event includes partialReply, planSteps, and focus snapshot fields', async t => {
+  const { request, dataDir } = await start(t);
+  const jobId = 'abcdef123456';
+  fs.mkdirSync(path.join(dataDir, 'jobs'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'jobs', `${jobId}.json`), JSON.stringify({
+    id: jobId,
+    backend: 'agy',
+    status: 'done',
+    prompt: 'hello',
+    reply: 'final answer',
+    partialReply: 'halfway answer',
+    planSteps: [{ title: 'Step 1', status: 'done' }],
+    focus: 'Checking state',
+    steps: [{ type: 'info', detail: 'ok' }],
+    startedAt: new Date().toISOString()
+  }));
+  const res = await request(`/jobs/${jobId}/stream`);
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  const initMatch = text.match(/event: init\ndata: (.+)\n/);
+  assert.ok(initMatch, 'expected init SSE event');
+  const init = JSON.parse(initMatch[1]);
+  assert.equal(init.partialReply, 'halfway answer');
+  assert.equal(init.focus, 'Checking state');
+  assert.deepEqual(init.planSteps, [{ title: 'Step 1', status: 'done' }]);
 });
