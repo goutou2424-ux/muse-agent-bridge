@@ -1,29 +1,29 @@
-# Meta Muse 接入保姆级教程
+# Meta Muse 接入教程
 
-用手机上的 **Meta Muse** 当总指挥，通过内网（Tailscale / WireGuard）远程操控家里电脑或服务器上的 **Antigravity (`agy`)**、**OpenAI Codex CLI (`codex`)** 和 **Claude Code (`claude-code`)**，并让它们与 Muse **双向共享同一份长期记忆**。
+用手机上的 Meta Muse 当总指挥，通过内网（Tailscale / WireGuard）远程操控电脑或服务器上的 Antigravity（`agy`）、OpenAI Codex CLI（`codex`）和 Claude Code（`claude-code`），并共用同一份自动整理的长期记忆。
 
-> **两种部署方式任选**：
-> - **本地电脑版（零成本）**：直接装在自己日常用的 **macOS / Windows / Linux** 电脑上 + 免费 Tailscale，电脑开着手机就能连。
-> - **云服务器 / 小主机版（24 小时在线）**：装在 Linux 云服务器、家里旧笔记本、Mac mini 或 NAS 上，电脑关机合盖也能随时手机派活、凌晨自动整理记忆。
+> **两种部署方式**：
+> - **本地电脑版（零成本）**：装在日常使用的 macOS / Windows / Linux 电脑上配合免费 Tailscale，电脑开着手机就能连。
+> - **云服务器 / 小主机版（24 小时在线）**：装在 Linux 云服务器、家里旧笔记本、Mac mini 或 NAS 上，电脑关机合盖也能手机派活、凌晨自动整理记忆。
 >
 > **没有 Meta Muse 也能直接用**：启动服务后打开 `http://127.0.0.1:8787/ui` 即可使用内置中英双语 Web 控制台。
 
 ---
 
-## 这套架构能干什么？
+## 工作方式
 
 ```mermaid
 flowchart LR
-    Muse["📱 Meta Muse（手机端总指挥）<br/>语音/文字派活 · 查进度 · 读共享记忆"] <-->|"Tailscale 内网 HTTP/SSE<br/>X-Token 鉴权"| Bridge["🖥️ Muse Agent Bridge（电脑/服务器）<br/>常驻热会话 · 任务队列 · 断点账本"]
-    Bridge <--> Agents["🤖 本机最强 CLI Agent 军团<br/>Antigravity · Codex CLI · Claude Code"]
-    Bridge <--> Mem[("🧠 共享记忆 data/memory.json<br/>自动蒸馏 V2 + 夜间梦境归档")]
-    Bridge -->|"任务完成主动推送 /outbox"| Muse
+    Muse["Meta Muse（手机端总指挥）<br/>语音/文字派活 · 查进度 · 读共享记忆"] <-->|"Tailscale 内网 HTTP/SSE<br/>X-Token 鉴权"| Bridge["Muse Agent Bridge（电脑/服务器）<br/>常驻热会话 · 任务队列 · 断点账本"]
+    Bridge <--> Agents["本机 CLI Agent<br/>Antigravity · Codex CLI · Claude Code"]
+    Bridge <--> Mem[("共享记忆 data/memory.json<br/>自动蒸馏 V2 + 夜间整理归档")]
+    Bridge -->|"任务完成推送 /outbox"| Muse
 ```
 
-- **手机一句话派重活**：出门在外跟 Meta Muse 说一句“让电脑上的 Codex 帮我修一下登录页报错并跑单测”，重活全在电脑本机跑，不卡手机、不烧 Muse 自己的重任务额度。
-- **多 AI 随时切换**：同一个桥接服务背后可以同时挂 `agy`、`codex`、`claude-code`，想写大段代码切 Codex/Claude Code，想查复杂流程切 Antigravity。
-- **跨设备共享长期记忆**：你在电脑上写代码踩过的坑、项目配置和个人习惯，会被 `src/distill.js` 自动蒸馏进 `memory.json`，晚上由 `src/dream.js` 自动去重归档；手机上的 Meta Muse 直接拉取 `GET /memory` 就能知道最新上下文，不用反复贴背景。
-- **干完主动回传**：长任务走异步 `/run` + 任务账本（断电可断点续跑），完成后通过 `/outbox` 推给 Muse。
+- **手机派发重任务**：出门时对 Meta Muse 说出需求（例如让 Codex 修复登录页报错并跑单测），任务在电脑本机执行，不占用手机资源。
+- **按需切换 CLI 后端**：同一个桥接服务可同时接入 `agy`、`codex`、`claude-code`，不同任务按需指定后端。
+- **跨设备共享长期记忆**：电脑上沉淀的项目配置和踩坑记录，由 `src/distill.js` 自动提取进 `memory.json`，夜间由 `src/dream.js` 去重归档。手机上的 Meta Muse 通过 `GET /memory` 直接读取最新上下文，不用反复贴背景。
+- **后台执行与结果回传**：耗时任务走异步 `/run` 和任务账本（中断可续跑），完成后通过 `/outbox` 推回给 Muse。
 
 ---
 
@@ -88,9 +88,9 @@ curl -H "X-Token: <你的Token>" http://100.x.y.z:8787/backends
 
 ## 第 3 步：把桥接能力交给 Meta Muse
 
-我们准备了一份开箱即用、完全脱敏的通用 Skill 模板：👉 [examples/meta-muse-skill.md](../examples/meta-muse-skill.md)。
+仓库里已附一份脱敏的通用 Skill 模板：[examples/meta-muse-skill.md](../examples/meta-muse-skill.md)。
 
-将模板中的 3 个占位符替换成你自己的值，放到 Meta Muse 的 Skill / 自定义指令目录中：
+将模板中的 3 个占位符替换成你自己的配置，放到 Meta Muse 的 Skill 或自定义指令中：
 
 - `<TAILSCALE_IP>` → 你电脑的 Tailscale IP（如 `100.x.y.z`）
 - `<BRIDGE_PORT>` → 默认 `8787`

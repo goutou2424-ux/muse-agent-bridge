@@ -2,7 +2,7 @@
 
 # Muse Agent Bridge
 
-**Let Meta Muse remotely command your desktop CLI AI agents (Antigravity, Codex CLI, Claude Code) and share auto-maintained long-term MCP memory — works standalone with a built-in Web Console too. Pure Node.js, 0 npm dependencies.**
+**Control desktop CLI AI agents (Antigravity, Codex CLI, Claude Code) from Meta Muse on your phone and share one auto-maintained MCP memory file. Includes a standalone bilingual Web Console. Pure Node.js, 0 npm dependencies.**
 
 [![Release](https://img.shields.io/github/v/release/goutou2424-ux/muse-agent-bridge?color=2563eb)](https://github.com/goutou2424-ux/muse-agent-bridge/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -10,7 +10,7 @@
 [![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen.svg)](package.json)
 [![Tests](https://img.shields.io/badge/Tests-71%20passing-22c55e.svg)](package.json)
 
-[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-64748b.svg)](#30-second-quick-start)
+[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-64748b.svg)](#quick-start)
 [![Works With](https://img.shields.io/badge/Works%20With-Meta%20Muse%20%7C%20Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-7c3aed.svg)](docs/meta-muse-guide.md)
 [![GitHub Stars](https://img.shields.io/github/stars/goutou2424-ux/muse-agent-bridge?style=social)](https://github.com/goutou2424-ux/muse-agent-bridge/stargazers)
 
@@ -34,27 +34,25 @@
 
 ## What Can You Do With It?
 
-1. **Control Your PC's AI Coding Agents from Meta Muse on Your Phone** *(👉 [5-Minute Setup Guide](docs/meta-muse-guide.md) · [Copy-Paste Skill](examples/meta-muse-skill.md))*:
-   Tell **Meta Muse** what you need while away from your desk—it delegates heavy coding, debugging, and testing to **Codex CLI**, **Claude Code**, or **Antigravity** on your home PC/server and notifies you when finished.
-2. **One Shared Memory Across Phone & Desktop (No Docker, No Database)**:
-   Important decisions and pitfalls from your coding sessions are automatically saved into one shared memory file and cleaned up nightly with automatic backups, so Meta Muse and your coding agents always share the same context.
-3. **Works Standalone Without Meta Muse**:
-   Open the built-in bilingual Web Console in any desktop or phone browser to chat, switch AI backends, compare two AIs side by side (`/compare`), and check live thinking progress & remaining quotas.
+1. **Dispatch desktop coding agents from Meta Muse** ([Setup Guide](docs/meta-muse-guide.md) | [Skill Template](examples/meta-muse-skill.md)):
+   Tell Meta Muse on your phone what needs to be fixed or tested. It delegates the work to Codex CLI, Claude Code, or Antigravity on your workstation or server and pulls the result back when done.
+2. **Share one memory file across phone and terminal**:
+   Project config, decisions, and debugging lessons are distilled into one file-locked MCP `memory.json` and cleaned up nightly with 30 rolling backups. Meta Muse and your coding agents read the same context without Docker or an external database.
+3. **Run standalone without Meta Muse**:
+   Open `/ui` in any desktop or mobile browser to chat, switch backends, compare two agents side by side (`/compare`), check quotas, and resume streams after a reload.
 
 ### Two Ways to Run It
 
 | Setup | Best For | How It Works |
 | :--- | :--- | :--- |
-| **Your Own PC ($0 Cost)** | Quick start without renting a VPS | Run directly on your **macOS / Linux / Windows** computer with free Tailscale—accessible from your phone whenever your PC is awake |
-| **Cloud VPS / Home Mini PC (24/7)** | Always-on mobile control & nightly cron jobs | Run on any Linux VPS, Mac mini, old laptop, or NAS (`systemd` / Docker Compose)—works even when your laptop is closed |
+| **Your Own PC ($0 Cost)** | Quick local setup without renting a VPS | Run on macOS, Linux, or Windows with free Tailscale. Accessible from your phone while your PC is awake. |
+| **Cloud VPS / Home Mini PC (24/7)** | Always-on phone control and nightly cron jobs | Run on a Linux VPS, Mac mini, old laptop, or NAS (`systemd` or Docker Compose). Keeps working when your laptop is closed. |
 
 ---
 
-## Why `muse-agent-bridge`?
+## Comparison
 
-Most CLI AI agents (**Antigravity CLI**, **OpenAI Codex CLI**, **Claude Code**) stay confined to a local terminal with isolated sessions, while existing memory platforms often require Docker + vector/graph databases.
-
-`muse-agent-bridge` is a **single-process, zero-npm-dependency** Node.js backbone that turns your local CLI agents into a stateful HTTP/SSE service with a built-in Web Console and shared long-term memory:
+Most CLI agents stay isolated inside local terminals, and standalone memory layers usually add Docker plus a vector or graph database. `muse-agent-bridge` runs as one pure Node.js process with zero npm packages:
 
 | Solution | Dependencies & Infra | Multi-Backend & Web UI | Crash-Safe Resume (Ledger) | Auto Memory Distillation |
 | :--- | :--- | :---: | :---: | :---: |
@@ -83,7 +81,7 @@ flowchart LR
 
 - **Zero npm Dependencies & 71 Built-in Tests**: Runs on pure Node.js 18+ built-in modules with a modular `src/bridge/` architecture and automated `node:test` unit + HTTP/SSE integration coverage (`npm test`).
 - **Pluggable CLI Backends (`src/adapters/`)**: Switch between **Antigravity (`agy`)**, **OpenAI Codex CLI (`codex`)**, and **Claude Code (`claude-code`)** per request or from the UI (`GET /backends`).
-- **Built-in Bilingual Web Console (`GET /ui`, v0.5.0)**: Dual **Dark Glass & Warm Paper Light** themes, responsive desktop popover / mobile bottom sheet for **Context & 3-column Model Quota**, live animated thinking pill & borderless execution timeline, red/green `diff` blocks, grouped history with inline rename & undo delete, `Ctrl+K` command palette, `@memory` mentions, `/compare` parallel multi-agent review, follow-up queue, SSE reload resume, attachment upload/preview, and one-click memory distillation.
+- **Built-in Bilingual Web Console (`GET /ui`)**: Ships with Dark Glass and Warm Paper Light themes, desktop popover and mobile bottom sheet for context and 3-column model quotas, live thinking timeline, red/green `diff` highlighting, `Ctrl+K` search, `@memory` mentions, `/compare` parallel review, follow-up queue, SSE reload resume, and attachment uploads.
 - **Warm Stream Sessions & Safe Cancellation**: Reuses per-channel warm workers to avoid cold starts, with idle reaping and `POST /jobs/:id/cancel`.
 - **Task Ledger & Crash-Safe Resume (`src/ledger-cli.js`)**: Tracks step status, artifacts, and idempotency rules (`safe_retry` / `verify_before_retry` / `once_only`) so multi-step jobs can resume safely.
 - **Shared MCP Memory Graph**: Reads and writes `@modelcontextprotocol/server-memory` JSONL directly under a cross-process file lock.
@@ -95,7 +93,7 @@ flowchart LR
 
 ---
 
-## 30-Second Quick Start
+## Quick Start
 
 ```bash
 git clone https://github.com/goutou2424-ux/muse-agent-bridge.git
@@ -133,7 +131,7 @@ cp .env.example .env
 docker compose up -d
 ```
 
-> By default `docker-compose.yml` binds `127.0.0.1:8787` and stores state in a named volume. The minimal Node image does not bundle `agy`/`codex`/`claude` binaries—mount host binaries/credentials or extend `Dockerfile` if invoking CLIs inside the container.
+> By default `docker-compose.yml` binds `127.0.0.1:8787` and stores state in a named volume. The minimal Node image does not bundle `agy`, `codex`, or `claude` binaries. Mount host binaries and credentials, or extend `Dockerfile`, if invoking CLIs inside the container.
 
 ---
 

@@ -20,10 +20,10 @@ flowchart LR
     Bridge -->|"Async Completion Alerts (/outbox)"| Muse
 ```
 
-- **Delegate heavy work from your phone**: Ask Meta Muse to have Codex or Claude Code fix a bug, run tests, or inspect logs on your workstation without keeping a laptop open.
-- **Switch CLI backends per request**: Route each task to `agy`, `codex`, or `claude-code` via one unified API.
-- **Zero-effort shared memory**: Decisions and lessons from your coding sessions are distilled into `data/memory.json` (and consolidated nightly by `src/dream.js`). Meta Muse pulls `GET /memory` directly—no repeated context copy-pasting.
-- **Crash-safe async tasks & notifications**: Long tasks run via `/run` with step-level idempotent ledgers and notify Muse through `/outbox`.
+- **Delegate heavy work from your phone**: Ask Meta Muse to have Codex or Claude Code fix a bug, run tests, or inspect logs on your workstation without sitting at your desk.
+- **Switch CLI backends per request**: Route each task to `agy`, `codex`, or `claude-code` through one HTTP API.
+- **Shared memory in plain JSONL**: Decisions and lessons from coding sessions are distilled into `data/memory.json` and consolidated nightly by `src/dream.js`. Meta Muse reads `GET /memory` directly instead of relying on manual copy-pasting.
+- **Crash-safe async tasks and notifications**: Long tasks run via `/run` with step-level idempotent ledgers and send completion alerts through `/outbox`.
 
 ---
 
@@ -78,13 +78,13 @@ curl -H "X-Token: <BRIDGE_TOKEN>" http://100.x.y.z:8787/backends
 
 ## Step 3: Load the Skill Template into Meta Muse
 
-Copy the ready-to-use, sanitized template from 👉 [examples/meta-muse-skill.md](../examples/meta-muse-skill.md) into your Meta Muse skills/instructions and replace:
+Copy the sanitized template from [examples/meta-muse-skill.md](../examples/meta-muse-skill.md) into your Meta Muse skills or custom instructions and replace three placeholders:
 
-- `<TAILSCALE_IP>` → your machine's Tailscale IP
-- `<BRIDGE_PORT>` → `8787` (default)
-- `<BRIDGE_TOKEN>` → your `.env` secret token
+- `<TAILSCALE_IP>` -> your machine's Tailscale IP
+- `<BRIDGE_PORT>` -> `8787` (default)
+- `<BRIDGE_TOKEN>` -> your `.env` secret token
 
-Once loaded, you can simply tell Meta Muse:
+Once loaded, you can ask Meta Muse:
 - *"Check which CLI agents and quotas are available on my workstation."* → `GET /backends` + `GET /quota`
 - *"Have Codex inspect the failing unit tests in my repo and fix them."* → `POST /chat` (`backend: "codex"`)
 - *"Run the full migration in the background and notify me when done."* → `POST /run` + `GET /outbox`

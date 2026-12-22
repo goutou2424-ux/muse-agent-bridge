@@ -2,7 +2,7 @@
 
 # Muse Agent Bridge
 
-**让 Meta Muse 远程操控你电脑上的顶级 CLI AI Agent（Antigravity、Codex CLI、Claude Code），并双向共享自动整理的长期记忆——没有 Muse 也能直接用内置双语 Web 控制台。纯 Node.js，0 npm 依赖。**
+**让手机里的 Meta Muse 远程操控电脑上的 Antigravity、Codex CLI 和 Claude Code，并共用同一份自动整理的长期记忆。没有 Muse 也能直接用内置双语网页控制台。纯 Node.js，0 npm 依赖。**
 
 [![Release](https://img.shields.io/github/v/release/goutou2424-ux/muse-agent-bridge?color=2563eb)](https://github.com/goutou2424-ux/muse-agent-bridge/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -10,11 +10,11 @@
 [![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen.svg)](package.json)
 [![Tests](https://img.shields.io/badge/Tests-71%20passing-22c55e.svg)](package.json)
 
-[![支持系统](https://img.shields.io/badge/支持系统-macOS%20%7C%20Linux%20%7C%20Windows-64748b.svg)](#30-秒快速上手)
+[![支持系统](https://img.shields.io/badge/支持系统-macOS%20%7C%20Linux%20%7C%20Windows-64748b.svg)](#快速上手)
 [![支持AI](https://img.shields.io/badge/支持-Meta%20Muse%20%7C%20Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-7c3aed.svg)](docs/meta-muse-guide-cn.md)
 [![GitHub Stars](https://img.shields.io/github/stars/goutou2424-ux/muse-agent-bridge?style=social)](https://github.com/goutou2424-ux/muse-agent-bridge/stargazers)
 
-[English](README.md) | **简体中文** | [Meta Muse 接入保姆级教程](docs/meta-muse-guide-cn.md) | [Skill 模板](examples/meta-muse-skill.md) | [更新日志](CHANGELOG.md)
+[English](README.md) | **简体中文** | [Meta Muse 接入教程](docs/meta-muse-guide-cn.md) | [Skill 模板](examples/meta-muse-skill.md) | [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -34,27 +34,25 @@
 
 ## 它能帮你做什么？
 
-1. **手机里用 Meta Muse 指挥电脑上的 AI 干活** *（👉 [5 分钟保姆级教程](docs/meta-muse-guide-cn.md) · [复制即用 Skill 模板](examples/meta-muse-skill.md)）*：
-   出门在外跟手机里的 **Meta Muse** 说一句需求，它就能远程把写代码、查日志、修 Bug、跑测试这些重活交给家里电脑或服务器上的 **Codex / Claude Code / Antigravity**，做完自动把结果发回手机。
-2. **手机和电脑共用一个“大脑”，不用反复交代背景**：
-   电脑上聊过的项目配置、踩过的坑，系统会自动整理进同一份共享记忆文件，每天晚上还会自动帮你去重归档并留好备份；手机上问 Meta Muse 时它直接就知道最新情况，而且不需要装 Docker 或数据库。
-3. **没有 Meta Muse 也能直接用**：
-   自带一个打开就能用的中英双语网页控制台，电脑和手机浏览器都能直接聊、切不同 AI、同时让两个 AI 对比回答、看思考进度和剩余额度。
+1. **用手机里的 Meta Muse 指挥电脑上的 AI 干活**（[接入教程](docs/meta-muse-guide-cn.md) | [Skill 模板](examples/meta-muse-skill.md)）：
+   出门在外对手机里的 Meta Muse 说出需求，由它把改代码、查日志、修 Bug、跑测试派给电脑或服务器上的 Codex、Claude Code 或 Antigravity，执行完成后把结果推回手机。
+2. **手机端和电脑端共用一份长期记忆**：
+   电脑上记下来的项目配置和踩坑记录，会自动整理进同一份共享记忆文件，每天夜间自动去重归档并保留 30 份备份。手机问 Meta Muse 时直接读取最新记录，不用反复贴背景，也不需要安装 Docker 或数据库。
+3. **没有 Meta Muse 也能独立使用**：
+   自带中英双语网页控制台（`/ui`），电脑和手机浏览器打开就能对话、切换不同 AI、用 `/compare` 让两个 AI 并行对比回答，并查看思考进度与剩余额度。
 
-### 两种部署方式任选
+### 两种部署方式
 
 | 方式 | 适合谁 | 说明 |
 | :--- | :--- | :--- |
-| **本地电脑直装（零成本）** | 想先免费体验、平时电脑常开的人 | 直接装在自己的 **macOS / Windows / Linux** 电脑上 + 免费 Tailscale，电脑开着手机就能连 |
-| **云服务器 / 小主机（24 小时在线）** | 想电脑关机合盖也能随时手机派活、自动后台整理记忆 | 装在任意 Linux 云服务器、家里旧笔记本、Mac mini 或 NAS 上，支持 `systemd` 与 Docker Compose |
+| **本地电脑直装（零成本）** | 想先免费体验、平时电脑常开的人 | 装在自己的 macOS / Windows / Linux 电脑上配合免费 Tailscale，电脑开着手机就能连 |
+| **云服务器 / 小主机（24 小时在线）** | 希望电脑关机合盖也能手机派活、夜间自动整理记忆 | 装在 Linux 云服务器、家里旧笔记本、Mac mini 或 NAS 上，支持 `systemd` 与 Docker Compose |
 
 ---
 
-## 为什么做 `muse-agent-bridge`？
+## 方案对比
 
-常见的终端 AI Agent（**Antigravity CLI**、**OpenAI Codex CLI**、**Claude Code**）通常局限在各自本地终端里，会话彼此孤立；而市面上现成的记忆框架往往要拉一整套 Docker + 向量/图数据库。
-
-`muse-agent-bridge` 采用 **单进程、零 npm 依赖** 的纯 Node.js 架构，把本机 CLI Agent 变成带 Web 控制台、断点续跑与共享长期记忆的 HTTP/SSE 服务：
+命令行 AI Agent 通常各自锁在本地终端里，而常见记忆框架往往要搭配 Docker 和向量/图数据库。`muse-agent-bridge` 以单进程纯 Node.js 运行，零 npm 依赖：
 
 | 方案 | 依赖与基础设施 | 多后端与 Web UI | 断点安全续跑（账本） | 自动记忆蒸馏 |
 | :--- | :--- | :---: | :---: | :---: |
@@ -83,7 +81,7 @@ flowchart LR
 
 - **零 npm 依赖 + 71 项内置自动化测试**：纯 Node.js 18+ 内置模块运行，模块化 `src/bridge/` 架构并自带 `node:test` 单元与 HTTP/SSE 集成测试（`npm test`）。
 - **可插拔多 CLI 后端（`src/adapters/`）**：同时支持 **Antigravity (`agy`)**、**OpenAI Codex CLI (`codex`)** 与 **Claude Code (`claude-code`)**，可按请求或直接在网页端切换（`GET /backends`）。
-- **内置中英双语 Web 控制台（`GET /ui`，v0.5.0）**：支持**深色玻璃 / 暖纸浅色**双主题、桌面悬浮弹层与手机全宽底部抽屉自适应的**上下文与 3 列横排配额面板**、实时流光思考胶囊与无框执行时间线、红绿 `diff` 代码块高亮、时间分组侧栏（行内重命名与删除撤销）、`Ctrl+K` 快捷搜索、`@memory` 引用、`/compare` 并行多模型对比、追问排队、刷新自动续流、附件预览与一键蒸馏。
+- **内置中英双语 Web 控制台（`GET /ui`）**：提供深色玻璃和暖纸浅色双主题、桌面弹层与手机底部抽屉自适应的上下文及 3 列配额面板、实时思考时间线、红绿 `diff` 高亮、`Ctrl+K` 搜索、`@memory` 引用、`/compare` 双模型并行对比、追问排队、刷新自动续流与附件上传。
 - **常驻热会话与安全取消**：按频道复用常驻进程减少冷启动延迟，空闲自动回收，支持 `POST /jobs/:id/cancel` 随时中止任务。
 - **任务账本与防重续跑（`src/ledger-cli.js`）**：记录步骤状态、产物与幂等策略（`safe_retry` / `verify_before_retry` / `once_only`），长任务中断后可安全续跑。
 - **共享 MCP 记忆图谱**：在跨进程文件锁保护下直接读写 `@modelcontextprotocol/server-memory` JSONL 文件，让手机端、网页端和终端 Agent 共用同一份长期记忆。
@@ -95,7 +93,7 @@ flowchart LR
 
 ---
 
-## 30 秒快速上手
+## 快速上手
 
 ```bash
 git clone https://github.com/goutou2424-ux/muse-agent-bridge.git
