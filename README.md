@@ -2,7 +2,7 @@
 
 # Muse Agent Bridge
 
-**Zero-dependency HTTP/SSE bridge, bilingual Web Console, task ledger, and auto-distilled shared MCP memory for CLI AI agents.**
+**Let Meta Muse remotely command your desktop CLI AI agents (Antigravity, Codex CLI, Claude Code) and share auto-maintained long-term MCP memory — works standalone with a built-in Web Console too. Pure Node.js, 0 npm dependencies.**
 
 [![Release](https://img.shields.io/github/v/release/goutou2424-ux/muse-agent-bridge?color=2563eb)](https://github.com/goutou2424-ux/muse-agent-bridge/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -10,7 +10,7 @@
 [![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen.svg)](package.json)
 [![GitHub Stars](https://img.shields.io/github/stars/goutou2424-ux/muse-agent-bridge?style=social)](https://github.com/goutou2424-ux/muse-agent-bridge/stargazers)
 
-**English** | [简体中文](README_CN.md) | [Changelog](CHANGELOG.md)
+**English** | [简体中文](README_CN.md) | [Meta Muse Setup Guide](docs/meta-muse-guide.md) | [Skill Template](examples/meta-muse-skill.md) | [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -25,6 +25,17 @@
   <img src="docs/images/ui-memory-light.png" alt="Shared MCP Memory Graph (Warm Paper Light Mode)" width="69%" valign="top" />
   <img src="docs/images/ui-mobile-light.png" alt="Mobile Context & Quota Bottom Sheet (Warm Paper Light Mode)" width="28%" valign="top" />
 </p>
+
+---
+
+## What Can You Do With It? (Plain English)
+
+1. **Control Your PC's AI Coding Agents from Meta Muse on Your Phone** *(👉 [5-Minute Setup Guide](docs/meta-muse-guide.md) · [Copy-Paste Skill](examples/meta-muse-skill.md))*:
+   Tell **Meta Muse** what you need while away from your desk—it delegates heavy coding, debugging, and testing to **Codex CLI**, **Claude Code**, or **Antigravity** on your home PC/server and notifies you when finished.
+2. **One Shared Memory Across Phone & Desktop (No Docker, No Database)**:
+   Important decisions and pitfalls from your coding sessions are automatically saved into one shared memory file and cleaned up nightly with automatic backups, so Meta Muse and your coding agents always share the same context.
+3. **Works Standalone Without Meta Muse**:
+   Open the built-in bilingual Web Console in any desktop or phone browser to chat, switch AI backends, compare two AIs side by side (`/compare`), and check live thinking progress & remaining quotas.
 
 ---
 
@@ -46,12 +57,12 @@ Most CLI AI agents (**Antigravity CLI**, **OpenAI Codex CLI**, **Claude Code**) 
 
 ```mermaid
 flowchart LR
-    Client["Web Console (/ui)<br/>Mobile App / Scripts"] <-->|"HTTP + SSE (X-Token / Tailscale)<br/>/chat /run /memory /jobs /outbox"| Bridge["src/bridge.js<br/>• Warm Stream Sessions<br/>• Serial Queue & Cancel<br/>• Task Ledger & Uploads"]
+    Client["Meta Muse (Mobile Commander)<br/>Web Console (/ui) · Scripts"] <-->|"HTTP + SSE (X-Token / Tailscale)<br/>/chat /run /memory /jobs /outbox"| Bridge["src/bridge.js<br/>• Warm Stream Sessions<br/>• Serial Queue & Cancel<br/>• Task Ledger & Uploads"]
     Bridge <--> Adapters["src/adapters/<br/>Antigravity · Codex · Claude Code"]
     Bridge <--> Memory[("data/memory.json<br/>(MCP Memory JSONL)")]
     Adapters <--> Memory
-    Bridge -->|"on reset / idle / cron"| Distill["src/distill.js + src/codex-turns.js<br/>(Low-Cost OpenAI-Compatible LLM)"]
-    Distill -->|"file-locked dedup + redaction"| Memory
+    Bridge -->|"on reset / idle / cron"| Distill["src/distill.js + src/dream.js<br/>(Verified Distillation V2 + Nightly Dreaming)"]
+    Distill -->|"unified flock + privacy guard + WAL"| Memory
     Distill -->|"notify"| Bridge
 ```
 
@@ -59,7 +70,7 @@ flowchart LR
 
 ## Key Features
 
-- **Zero npm Dependencies & 53 Built-in Tests**: Runs on pure Node.js 18+ built-in modules with a modular `src/bridge/` architecture and automated `node:test` unit + HTTP/SSE integration coverage (`npm test`).
+- **Zero npm Dependencies & 71 Built-in Tests**: Runs on pure Node.js 18+ built-in modules with a modular `src/bridge/` architecture and automated `node:test` unit + HTTP/SSE integration coverage (`npm test`).
 - **Pluggable CLI Backends (`src/adapters/`)**: Switch between **Antigravity (`agy`)**, **OpenAI Codex CLI (`codex`)**, and **Claude Code (`claude-code`)** per request or from the UI (`GET /backends`).
 - **Built-in Bilingual Web Console (`GET /ui`, v0.5.0)**: Dual **Dark Glass & Warm Paper Light** themes, responsive desktop popover / mobile bottom sheet for **Context & 3-column Model Quota**, live animated thinking pill & borderless execution timeline, red/green `diff` blocks, grouped history with inline rename & undo delete, `Ctrl+K` command palette, `@memory` mentions, `/compare` parallel multi-agent review, follow-up queue, SSE reload resume, attachment upload/preview, and one-click memory distillation.
 - **Warm Stream Sessions & Safe Cancellation**: Reuses per-channel warm workers to avoid cold starts, with idle reaping and `POST /jobs/:id/cancel`.

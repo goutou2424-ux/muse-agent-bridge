@@ -2,7 +2,7 @@
 
 # Muse Agent Bridge
 
-**零依赖 CLI AI Agent HTTP/SSE 桥接服务、双语 Web 控制台、任务账本与低成本自动记忆蒸馏系统。**
+**让 Meta Muse 远程操控你电脑上的顶级 CLI AI Agent（Antigravity、Codex CLI、Claude Code），并双向共享自动整理的长期记忆——没有 Muse 也能直接用内置双语 Web 控制台。纯 Node.js，0 npm 依赖。**
 
 [![Release](https://img.shields.io/github/v/release/goutou2424-ux/muse-agent-bridge?color=2563eb)](https://github.com/goutou2424-ux/muse-agent-bridge/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -10,7 +10,7 @@
 [![Dependencies](https://img.shields.io/badge/Dependencies-0-brightgreen.svg)](package.json)
 [![GitHub Stars](https://img.shields.io/github/stars/goutou2424-ux/muse-agent-bridge?style=social)](https://github.com/goutou2424-ux/muse-agent-bridge/stargazers)
 
-[English](README.md) | **简体中文** | [更新日志](CHANGELOG.md)
+[English](README.md) | **简体中文** | [Meta Muse 接入保姆级教程](docs/meta-muse-guide-cn.md) | [Skill 模板](examples/meta-muse-skill.md) | [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -25,6 +25,17 @@
   <img src="docs/images/ui-memory-light.png" alt="共享 MCP 记忆图谱（暖纸浅色模式）" width="69%" valign="top" />
   <img src="docs/images/ui-mobile-light.png" alt="移动端上下文与配额底部抽屉（暖纸浅色模式）" width="28%" valign="top" />
 </p>
+
+---
+
+## 它能帮你做什么？（大白话版）
+
+1. **手机里用 Meta Muse 指挥电脑上的 AI 干活** *（👉 [5 分钟保姆级教程](docs/meta-muse-guide-cn.md) · [复制即用 Skill 模板](examples/meta-muse-skill.md)）*：
+   出门在外跟手机里的 **Meta Muse** 说一句需求，它就能远程把写代码、查日志、修 Bug、跑测试这些重活交给家里电脑或服务器上的 **Codex / Claude Code / Antigravity**，做完自动把结果发回手机。
+2. **手机和电脑共用一个“大脑”，不用反复交代背景**：
+   电脑上聊过的项目配置、踩过的坑，系统会自动整理进同一份共享记忆文件，每天晚上还会自动帮你去重归档并留好备份；手机上问 Meta Muse 时它直接就知道最新情况，而且不需要装 Docker 或数据库。
+3. **没有 Meta Muse 也能直接用**：
+   自带一个打开就能用的中英双语网页控制台，电脑和手机浏览器都能直接聊、切不同 AI、同时让两个 AI 对比回答、看思考进度和剩余额度。
 
 ---
 
@@ -46,12 +57,12 @@
 
 ```mermaid
 flowchart LR
-    Client["Web 控制台 (/ui)<br/>手机端 / 自动化脚本"] <-->|"HTTP + SSE (X-Token / Tailscale)<br/>/chat /run /memory /jobs /outbox"| Bridge["src/bridge.js<br/>• 常驻热会话<br/>• 串行队列与任务取消<br/>• 任务账本与附件上传"]
+    Client["Meta Muse（手机端总指挥）<br/>Web 控制台 (/ui) · 自动化脚本"] <-->|"HTTP + SSE (X-Token / Tailscale)<br/>/chat /run /memory /jobs /outbox"| Bridge["src/bridge.js<br/>• 常驻热会话<br/>• 串行队列与任务取消<br/>• 任务账本与附件上传"]
     Bridge <--> Adapters["src/adapters/<br/>Antigravity · Codex · Claude Code"]
     Bridge <--> Memory[("data/memory.json<br/>(MCP Memory JSONL)")]
     Adapters <--> Memory
-    Bridge -->|"重置 / 空闲 / 定时"| Distill["src/distill.js + src/codex-turns.js<br/>(低成本 OpenAI 兼容模型)"]
-    Distill -->|"文件锁去重 + 敏感词过滤"| Memory
+    Bridge -->|"重置 / 空闲 / 定时"| Distill["src/distill.js + src/dream.js<br/>(二阶段核查蒸馏 V2 + 夜间梦境整理)"]
+    Distill -->|"统一文件锁 + 隐私脱敏 + WAL"| Memory
     Distill -->|"推送通知"| Bridge
 ```
 
@@ -59,7 +70,7 @@ flowchart LR
 
 ## 核心特性
 
-- **零 npm 依赖 + 53 项内置自动化测试**：纯 Node.js 18+ 内置模块运行，模块化 `src/bridge/` 架构并自带 `node:test` 单元与 HTTP/SSE 集成测试（`npm test`）。
+- **零 npm 依赖 + 71 项内置自动化测试**：纯 Node.js 18+ 内置模块运行，模块化 `src/bridge/` 架构并自带 `node:test` 单元与 HTTP/SSE 集成测试（`npm test`）。
 - **可插拔多 CLI 后端（`src/adapters/`）**：同时支持 **Antigravity (`agy`)**、**OpenAI Codex CLI (`codex`)** 与 **Claude Code (`claude-code`)**，可按请求或直接在网页端切换（`GET /backends`）。
 - **内置中英双语 Web 控制台（`GET /ui`，v0.5.0）**：支持**深色玻璃 / 暖纸浅色**双主题、桌面悬浮弹层与手机全宽底部抽屉自适应的**上下文与 3 列横排配额面板**、实时流光思考胶囊与无框执行时间线、红绿 `diff` 代码块高亮、时间分组侧栏（行内重命名与删除撤销）、`Ctrl+K` 快捷搜索、`@memory` 引用、`/compare` 并行多模型对比、追问排队、刷新自动续流、附件预览与一键蒸馏。
 - **常驻热会话与安全取消**：按频道复用常驻进程减少冷启动延迟，空闲自动回收，支持 `POST /jobs/:id/cancel` 随时中止任务。
