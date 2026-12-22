@@ -32,7 +32,7 @@
 
 ---
 
-## 它能帮你做什么？（大白话版）
+## 它能帮你做什么？
 
 1. **手机里用 Meta Muse 指挥电脑上的 AI 干活** *（👉 [5 分钟保姆级教程](docs/meta-muse-guide-cn.md) · [复制即用 Skill 模板](examples/meta-muse-skill.md)）*：
    出门在外跟手机里的 **Meta Muse** 说一句需求，它就能远程把写代码、查日志、修 Bug、跑测试这些重活交给家里电脑或服务器上的 **Codex / Claude Code / Antigravity**，做完自动把结果发回手机。

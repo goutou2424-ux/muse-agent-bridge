@@ -32,7 +32,7 @@
 
 ---
 
-## What Can You Do With It? (Plain English)
+## What Can You Do With It?
 
 1. **Control Your PC's AI Coding Agents from Meta Muse on Your Phone** *(👉 [5-Minute Setup Guide](docs/meta-muse-guide.md) · [Copy-Paste Skill](examples/meta-muse-skill.md))*:
    Tell **Meta Muse** what you need while away from your desk—it delegates heavy coding, debugging, and testing to **Codex CLI**, **Claude Code**, or **Antigravity** on your home PC/server and notifies you when finished.
