@@ -44,6 +44,9 @@ function createConfig(env) {
   const DATA_DIR = path.resolve(env.DATA_DIR || path.join(ROOT_DIR, 'data'));
   const OUTBOX_FILE = path.resolve(env.OUTBOX_FILE || path.join(DATA_DIR, 'outbox.json'));
   const MEMORY_FILE = path.resolve(env.MEMORY_FILE || path.join(DATA_DIR, 'memory.json'));
+  const MEMORY_ARCHIVE_FILE = path.resolve(env.MEMORY_ARCHIVE_FILE || path.join(DATA_DIR, 'memory-archive.jsonl'));
+  const DREAM_STATE_FILE = path.resolve(env.DREAM_STATE_FILE || path.join(DATA_DIR, 'dream-state.json'));
+  const DREAM_PENDING_FILE = path.resolve(env.DREAM_PENDING_FILE || path.join(DATA_DIR, 'dream-pending.json'));
   const JOBS_DIR = path.resolve(env.JOBS_DIR || path.join(DATA_DIR, 'jobs'));
   const LEDGERS_DIR = path.resolve(env.LEDGERS_DIR || path.join(DATA_DIR, 'ledgers'));
   const UPLOADS_DIR = path.resolve(env.UPLOADS_DIR || path.join(DATA_DIR, 'uploads'));
@@ -66,6 +69,8 @@ function createConfig(env) {
   const SANITIZED_PARENT_ENV = { ...env };
   delete SANITIZED_PARENT_ENV.BRIDGE_TOKEN;
   delete SANITIZED_PARENT_ENV.DISTILL_API_KEY;
+  delete SANITIZED_PARENT_ENV.DISTILL_FALLBACK_API_KEY;
+  delete SANITIZED_PARENT_ENV.DREAM_API_KEY;
   delete SANITIZED_PARENT_ENV.SILICONFLOW_API_KEY;
   delete SANITIZED_PARENT_ENV.OPENAI_API_KEY;
 
@@ -80,7 +85,8 @@ function createConfig(env) {
   return {
     HOST, PORT, TOKEN, NODE_NAME, DEFAULT_BACKEND, UI_HTML_PATH, CHROME_CDP_URL,
     NOTIFY_DEFAULT_TITLE, NOTIFY_DEFAULT_SOURCE, AGY_BIN, AGY_WORKDIR, AGY_ENV,
-    DATA_DIR, OUTBOX_FILE, MEMORY_FILE, JOBS_DIR, LEDGERS_DIR, UPLOADS_DIR,
+    DATA_DIR, OUTBOX_FILE, MEMORY_FILE, MEMORY_ARCHIVE_FILE, DREAM_STATE_FILE, DREAM_PENDING_FILE,
+    JOBS_DIR, LEDGERS_DIR, UPLOADS_DIR,
     LEDGER_CLI, CHAT_SESSION_FILE, DEFAULT_JOB_TIMEOUT_SEC, WARM_CHAT_IDLE_SEC,
     CONTEXT_LIMIT_TOKENS, USAGE_CACHE_TTL_MS, MAX_STORED_JOBS,
     MAX_QUEUE_LENGTH, MAX_PARALLEL_JOBS, MAX_WARM_WORKERS

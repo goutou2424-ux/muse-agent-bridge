@@ -234,6 +234,42 @@ test('distillation endpoint passes dry-run options and suppresses Codex addition
   assert.deepEqual(result.codex, { ok: true, source: 'codex' });
 });
 
+test('dream endpoint requires auth, forwards options and handles invalid JSON, bad field types, or unavailable runner', async t => {
+  const calls = [];
+  const { api, request, token } = await start(t, {
+    runMemoryDream: async options => {
+      calls.push(options);
+      return { ok: true, dryRun: options.dryRun, processed: 1 };
+    }
+  });
+  await api('/memory/dream', { dryRun: true }, 401, {});
+  const res = await api('/memory/dream', { dryRun: true, force: true, entity: 'Project' });
+  assert.equal(res.ok, true);
+  assert.deepEqual(calls, [{ dryRun: true, callApi: false, force: true, entity: 'Project' }]);
+  const badAuth = await request('/memory/dream', undefined, { 'X-Token': 'x' }, 'POST');
+  assert.equal(badAuth.status, 401);
+
+  // Authenticated malformed JSON -> 400
+  const badJson = await fetch('http://127.0.0.1:' + (await (async () => {
+    const srv = await start(t, { runMemoryDream: async () => ({ ok: true }) });
+    const r = await fetch('http://127.0.0.1:' + srv.server.address().port + '/memory/dream', {
+      method: 'POST',
+      headers: { 'X-Token': srv.token, 'Content-Type': 'application/json' },
+      body: '{invalid'
+    });
+    assert.equal(r.status, 400);
+    return srv.server.address().port;
+  })()) + '/health');
+  assert.equal(badJson.status, 200);
+
+  // Non-boolean dryRun ("true") must be rejected with 400 rather than coerced to false
+  await api('/memory/dream', { dryRun: 'true' }, 400, { 'X-Token': token });
+  await api('/memory/dream', { force: 1 }, 400, { 'X-Token': token });
+
+  const disabled = await start(t, { runMemoryDream: null });
+  await disabled.api('/memory/dream', { dryRun: true }, 501);
+});
+
 test('job stream init event includes partialReply, planSteps, and focus snapshot fields', async t => {
   const { request, dataDir } = await start(t);
   const jobId = 'abcdef123456';

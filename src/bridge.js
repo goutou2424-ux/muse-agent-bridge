@@ -19,18 +19,19 @@ const { createRoutes } = require('./bridge/routes');
 
 // Returns an unbound http.Server. Only the CLI loads .env and installs signal handlers.
 // Pass { token, dataDir, env: {} } to isolate an instance from the host environment.
-function createBridgeServer({ env = process.env, token, dataDir, backgroundUsage = false, runMemoryDistill } = {}) {
+function createBridgeServer({ env = process.env, token, dataDir, backgroundUsage = false, runMemoryDistill, runMemoryDream } = {}) {
   env = { ...env };
   if (token !== undefined) env.BRIDGE_TOKEN = token;
   if (dataDir !== undefined) {
     env.DATA_DIR = dataDir;
     for (const key of ['JOBS_DIR', 'LEDGERS_DIR', 'UPLOADS_DIR', 'OUTBOX_FILE', 'MEMORY_FILE',
-      'CHAT_SESSION_FILE', 'DISTILL_STATE_FILE', 'CODEX_DISTILL_STATE_FILE']) delete env[key];
+      'CHAT_SESSION_FILE', 'DISTILL_STATE_FILE', 'CODEX_DISTILL_STATE_FILE',
+      'MEMORY_ARCHIVE_FILE', 'MEMORY_BACKUP_DIR', 'DREAM_STATE_FILE', 'DREAM_PENDING_FILE', 'DREAM_LOCK_FILE']) delete env[key];
   }
-  return buildServer(createConfig(env), env, backgroundUsage, runMemoryDistill);
+  return buildServer(createConfig(env), env, backgroundUsage, runMemoryDistill, runMemoryDream);
 }
 
-function buildServer(config, env, backgroundUsage, runMemoryDistill) {
+function buildServer(config, env, backgroundUsage, runMemoryDistill, runMemoryDream) {
   for (const dir of [config.JOBS_DIR, config.LEDGERS_DIR, config.UPLOADS_DIR]) ensureDir(dir);
 
   if (runMemoryDistill === undefined) {
@@ -41,16 +42,24 @@ function buildServer(config, env, backgroundUsage, runMemoryDistill) {
       runMemoryDistill = null;
     }
   }
+  if (runMemoryDream === undefined) {
+    try {
+      const { runDream } = require('./dream');
+      runMemoryDream = options => runDream({ ...options, env });
+    } catch {
+      runMemoryDream = null;
+    }
+  }
   const shutdown = new AbortController();
   const services = {
-    config, runMemoryDistill,
+    config, runMemoryDistill, runMemoryDream,
     activeJobCancellers: new Map(),
     store: createJobStore(config),
     streams: createStreams(),
     uploads: createUploads(config),
     sessions: createSessions(config),
     ledgers: createLedgers(config),
-    memory: createMemory(config, runMemoryDistill),
+    memory: createMemory(config, runMemoryDistill, runMemoryDream),
     outbox: createOutbox(config),
     quota: createQuota(config, shutdown.signal)
   };

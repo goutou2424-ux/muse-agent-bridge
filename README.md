@@ -65,9 +65,10 @@ flowchart LR
 - **Warm Stream Sessions & Safe Cancellation**: Reuses per-channel warm workers to avoid cold starts, with idle reaping and `POST /jobs/:id/cancel`.
 - **Task Ledger & Crash-Safe Resume (`src/ledger-cli.js`)**: Tracks step status, artifacts, and idempotency rules (`safe_retry` / `verify_before_retry` / `once_only`) so multi-step jobs can resume safely.
 - **Shared MCP Memory Graph**: Reads and writes `@modelcontextprotocol/server-memory` JSONL directly under a cross-process file lock.
-- **Automated Low-Cost Memory Distillation (`src/distill.js`)**:
-  - Distills bridge chats, multi-device `transcript.jsonl` (`TRANSCRIPT_DIRS`), and opt-in **Codex CLI sessions** (`CODEX_DISTILL_ENABLED=true`, `src/codex-turns.js`).
-  - Built-in sensitive-data redaction, symlink protection (`lstat` + `realpath` + `O_NOFOLLOW`), and cross-process locking.
+- **Automated Memory Distillation V2 & Nightly Dreaming (`src/distill.js`, `src/dream.js`, `src/memory-privacy.js`)**:
+  - Distills bridge chats, multi-device `transcript.jsonl` (`TRANSCRIPT_DIRS`), and opt-in **Codex CLI sessions** (`CODEX_DISTILL_ENABLED=true`, `src/codex-turns.js`) with optional **dual-provider fallback** (`DISTILL_FALLBACK_*`), ephemeral/routine noise filtering, and **2nd-stage fact verification** (`DISTILL_VERIFY=true`).
+  - **Nightly Memory Dreaming (`npm run dream` / `POST /memory/dream`)**: Safely consolidates and archives stale observations into `memory-archive.jsonl` with fidelity guards (retaining IPs, ports, paths, versions, future dates, and lessons learned), pre-write backups, and WAL crash recovery under a unified `MEMORY_FILE` lock.
+  - Built-in pre-outbound privacy redaction, configurable `MEMORY_PROTECTED_ENTITIES`, pinned-observation protection, and symlink protection (`lstat` + `realpath` + `O_NOFOLLOW`).
 - **Outbox Long-Polling**: Push alerts via `POST /notify` (or `scripts/notify.sh`) and pull them via `GET /outbox?since=0&wait=30`.
 
 ---
@@ -162,6 +163,7 @@ All endpoints except `/health` and `/ui` require `X-Token: <BRIDGE_TOKEN>` or `A
 | `POST` | `/memory/observe` | Append observations to an entity |
 | `POST` | `/memory/relation` | Add a relation between entities |
 | `POST` | `/memory/distill` | Trigger memory distillation (`dryRun`, `lookbackHours`, `codexOnly`, `includeCodex`) |
+| `POST` | `/memory/dream` | Trigger memory consolidation & archiving (`dryRun`, `callApi`, `force`, `entity`) |
 | `GET` | `/ledgers`, `/ledgers/:key` | Inspect task ledgers |
 | `POST`/`PATCH` | `/ledgers/:key` | Create or update task ledger steps |
 | `POST` | `/notify` | Push a notification into the outbox |

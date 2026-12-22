@@ -20,7 +20,8 @@ function expandHome(rawPath) {
 }
 
 function sensitive(s) {
-  return /(?:-----BEGIN|-----END|PRIVATE KEY|密码|口令|验证码|动态码|私钥|银行卡|卡号|安全码|密钥|不(?:要|用)(?:记录|记住|蒸馏|保存)|do\s+not\s+(?:save|record|remember|distill|store)|don['’]t\s+(?:save|record|remember|distill|store)|password|passphrase|passwd|\botp\b|\bcvv\b|\bcvc\b|\bpin\s*[:=：]\s*\S|authorization|cookie|bearer\s|api[ _-]?key|(?:token|secret|key)\s*(?:is|[:=：])\s*\S|[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|AQ\.)[\w.-]{6,}|(?:\d[ -]?){13,19}|\b(?!20[0-9]{2}-[01][0-9]-[0-3][0-9])\d{4,8}\b|[a-z0-9_+/=-]{32,}|<environment_context>|<INSTRUCTIONS>|# AGENTS\.md)/i.test(String(s || ''));
+  const normalized = String(s || '').normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/g, '');
+  return /(?:\[LOCAL_REVIEW_NO_MEMORY\]|-----BEGIN|-----END|PRIVATE KEY|密码|口令|验证码|动态码|校验码|安全码|私钥|银行卡|卡号|密钥|身份证|(?:不(?:要|用|许|可|想)|别|禁止|无需)\s*(?:再|被|自动|把.{0,16}?)?\s*(?:记录|记住|蒸馏|保存|写入|存入|记入)|do\s+not\s+(?:save|record|remember|distill|store)|don['’]t\s+(?:save|record|remember|distill|store)|password|passphrase|passwd|\botp\b|one.time\s+(?:code|password)|verification\s+code|登录码|短信码|恢复码|助记词|\bcvv\b|\bcvc\b|\bpin\s*[:=：]\s*\S|authorization|cookie|bearer\s|api[ _-]?key|(?:token|secret|key)\s*(?:is|[:=：])\s*\S|[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@|\beyJ[\w-]+\.[\w-]+\.[\w-]+|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza|AQ\.)[\w.-]{6,}|(?:\d[ -]?){13,19}|\b(?!20[0-9]{2}-[01][0-9]-[0-3][0-9])\d{4,8}\b|[a-z0-9_+/=-]{32,}|<environment_context>|<INSTRUCTIONS>|# AGENTS\.md)/i.test(normalized);
 }
 
 function formatOffsetTime(tsMs, tzOffsetHours = 8) {

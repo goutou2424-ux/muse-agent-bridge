@@ -1,11 +1,29 @@
 'use strict';
 
 const fs = require('node:fs');
+const path = require('node:path');
 const { withFileLock } = require('./files');
+const { atomicWriteFile } = require('../memory-privacy');
 const { json, readBody } = require('./http');
 const { redactSensitiveData } = require('./redaction');
 
-function createMemory({ MEMORY_FILE }, runMemoryDistill) {
+function createMemory({ MEMORY_FILE, DATA_DIR, MEMORY_ARCHIVE_FILE, DREAM_STATE_FILE, DREAM_PENDING_FILE }, runMemoryDistill, runMemoryDream) {
+  function recoverPendingDreamLocked() {
+    const baseDir = DATA_DIR || path.dirname(MEMORY_FILE);
+    const pendingFile = path.resolve(DREAM_PENDING_FILE || path.join(baseDir, 'dream-pending.json'));
+    if (!fs.existsSync(pendingFile)) return;
+    const { recoverPendingTransaction } = require('../dream');
+    const summary = {};
+    const rec = recoverPendingTransaction({
+      memoryFile: MEMORY_FILE,
+      archiveFile: path.resolve(MEMORY_ARCHIVE_FILE || path.join(baseDir, 'memory-archive.jsonl')),
+      stateFile: path.resolve(DREAM_STATE_FILE || path.join(baseDir, 'dream-state.json')),
+      pendingFile
+    }, summary);
+    if (rec.status === 'ambiguous') {
+      throw new Error(`Ambiguous pending dream transaction (${rec.txId || 'unknown'}); refusing to write memory.json`);
+    }
+  }
   function loadMemoryGraph() {
     const entities = [];
     const relations = [];
@@ -40,13 +58,12 @@ function createMemory({ MEMORY_FILE }, runMemoryDistill) {
       ...graph.entities.map((e) => JSON.stringify({ type: 'entity', ...e })),
       ...graph.relations.map((r) => JSON.stringify({ type: 'relation', ...r }))
     ];
-    const tmpFile = `${MEMORY_FILE}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}.tmp`;
-    fs.writeFileSync(tmpFile, lines.join('\n') + '\n', 'utf8');
-    fs.renameSync(tmpFile, MEMORY_FILE);
+    atomicWriteFile(MEMORY_FILE, lines.join('\n') + '\n');
   }
 
   function observe(entityName, entityType, observations) {
     return withFileLock(MEMORY_FILE, () => {
+      recoverPendingDreamLocked();
       const graph = loadMemoryGraph();
       let entity = graph.entities.find((e) => e.name === entityName);
       if (!entity) {
@@ -68,6 +85,7 @@ function createMemory({ MEMORY_FILE }, runMemoryDistill) {
 
   function relate(from, to, relationType) {
     return withFileLock(MEMORY_FILE, () => {
+      recoverPendingDreamLocked();
       const graph = loadMemoryGraph();
       const exists = graph.relations.some((r) => r.from === from && r.to === to && r.relationType === relationType);
       if (!exists) {
@@ -134,6 +152,44 @@ function createMemory({ MEMORY_FILE }, runMemoryDistill) {
         return json(res, 200, { ok: true, added, relation: { from, to, relationType } });
       } catch (e) {
         return json(res, (e && e.statusCode) || 400, { error: String(e.message || e) });
+      }
+    }
+
+    if (req.method === 'POST' && url.pathname === '/memory/dream') {
+      if (!runMemoryDream) {
+        return json(res, 501, { error: 'memory-dream module not loaded' });
+      }
+      let parsed;
+      try {
+        const raw = await readBody(req);
+        parsed = raw ? JSON.parse(raw) : {};
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return json(res, 400, { ok: false, error: 'Request body must be a JSON object' });
+        }
+      } catch (e) {
+        return json(res, (e && e.statusCode) || 400, { ok: false, error: String(e.message || e) });
+      }
+      for (const field of ['dryRun', 'callApi', 'force']) {
+        if (parsed[field] !== undefined && typeof parsed[field] !== 'boolean') {
+          return json(res, 400, { ok: false, error: `Field "${field}" must be a boolean` });
+        }
+      }
+      if (parsed.entity !== undefined && typeof parsed.entity !== 'string') {
+        return json(res, 400, { ok: false, error: 'Field "entity" must be a string' });
+      }
+      try {
+        const opts = {
+          dryRun: parsed.dryRun === true,
+          callApi: parsed.callApi === true,
+          force: parsed.force === true
+        };
+        if (typeof parsed.entity === 'string' && parsed.entity.trim()) {
+          opts.entity = parsed.entity.trim();
+        }
+        const result = await runMemoryDream(opts);
+        return json(res, result && result.ok === false ? 500 : 200, result);
+      } catch (e) {
+        return json(res, (e && e.statusCode) || 500, { ok: false, error: String(e.message || e) });
       }
     }
 

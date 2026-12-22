@@ -65,9 +65,10 @@ flowchart LR
 - **常驻热会话与安全取消**：按频道复用常驻进程减少冷启动延迟，空闲自动回收，支持 `POST /jobs/:id/cancel` 随时中止任务。
 - **任务账本与防重续跑（`src/ledger-cli.js`）**：记录步骤状态、产物与幂等策略（`safe_retry` / `verify_before_retry` / `once_only`），长任务中断后可安全续跑。
 - **共享 MCP 记忆图谱**：在跨进程文件锁保护下直接读写 `@modelcontextprotocol/server-memory` JSONL 文件，让手机端、网页端和终端 Agent 共用同一份长期记忆。
-- **低成本自动记忆蒸馏（`src/distill.js`）**：
-  - 支持桥接对话、多设备 `transcript.jsonl`（`TRANSCRIPT_DIRS`）以及可选开启的 **Codex CLI 会话蒸馏**（`CODEX_DISTILL_ENABLED=true`，`src/codex-turns.js`）。
-  - 内置敏感信息脱敏、全链路防符号链接穿越（`lstat` + `realpath` + `O_NOFOLLOW`）与跨进程运行锁。
+- **低成本自动记忆蒸馏 V2 与夜间梦境整理（`src/distill.js`、`src/dream.js`、`src/memory-privacy.js`）**：
+  - 支持桥接对话、多设备 `transcript.jsonl`（`TRANSCRIPT_DIRS`）以及可选开启的 **Codex CLI 会话蒸馏**（`CODEX_DISTILL_ENABLED=true`），支持**主备模型自动容灾**（`DISTILL_FALLBACK_*`）、瞬时配额/例行打卡噪音过滤以及可选**二阶段事实核查**（`DISTILL_VERIFY=true`）。
+  - **夜间梦境整理（`npm run dream` / `POST /memory/dream`）**：定期安全去重、合并压缩与归档至 `memory-archive.jsonl`，内置保真护栏（保留 IP/端口/路径/版本号/未来日期/踩坑教训）、写前自动备份与 WAL 崩溃恢复，并共用统一的 `MEMORY_FILE` 跨进程写锁。
+  - 内置出站前隐私脱敏、可配置的 `MEMORY_PROTECTED_ENTITIES` 受保护实体、置顶敏感条保护与全链路防符号链接穿越（`lstat` + `realpath` + `O_NOFOLLOW`）。
 - **Outbox 长轮询通知**：通过 `POST /notify`（或 `scripts/notify.sh`）推送结果，客户端用 `GET /outbox?since=0&wait=30` 低开销拉取。
 
 ---
@@ -162,6 +163,7 @@ node src/distill.js --codex-only
 | `POST` | `/memory/observe` | 向指定实体追加观察记录 |
 | `POST` | `/memory/relation` | 新增实体间关系 |
 | `POST` | `/memory/distill` | 触发记忆蒸馏（支持 `dryRun`、`lookbackHours`、`codexOnly`、`includeCodex`） |
+| `POST` | `/memory/dream` | 触发记忆梦境整理与归档（支持 `dryRun`、`callApi`、`force`、`entity`） |
 | `GET` | `/ledgers`、`/ledgers/:key` | 查看任务账本 |
 | `POST`/`PATCH` | `/ledgers/:key` | 创建或更新任务账本步骤 |
 | `POST` | `/notify` | 向 Outbox 写入通知消息 |

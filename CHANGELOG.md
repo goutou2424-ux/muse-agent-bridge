@@ -2,6 +2,21 @@
 
 All notable changes to `muse-agent-bridge` are documented here.
 
+## [v0.6.0] - 2026-12-22
+
+### Memory Engine V2 (`src/memory-privacy.js`, `src/distill.js`, `src/dream.js`)
+- **Unified Privacy & Cross-Process Concurrency Layer (`src/memory-privacy.js`)**:
+  - Configurable `MEMORY_PROTECTED_ENTITIES` guard and `pinReason()` / `isPinnedObservation()` protection for private keys, credentials, emails, card patterns, long tokens, and explicit opt-out phrases.
+  - Private `0600` atomic writes (`O_NOFOLLOW` + `fsync` + rename) and unified `withFileLock()` shared across `bridge/memory.js`, `distill.js`, and `dream.js` (Linux `flock` on persistent `.flock` inode with PID-liveness `O_EXCL` fallback on non-Linux platforms).
+- **Memory Distillation V2 (`src/distill.js`, `src/codex-turns.js`)**:
+  - **Dual-Provider Automatic Fallback**: Optional `DISTILL_FALLBACK_*` OpenAI-compatible backup endpoint triggered on retryable `401/402/408/429/5xx`/timeout/parse errors (never on `content_filter`), with strict credential isolation and pre-outbound privacy redaction/opt-out filtering.
+  - **Optional 2nd-Stage Fact Verification (`DISTILL_VERIFY=true`)**: Independent review pass with local verbatim quote, negation consistency, and date/semver/amount anchor verification (`supportsFact`, `checkKeyAnchors`).
+  - **Noise & Routine Filters + Generic Relevance Selection**: Automatically filters ephemeral quota readings (`isTransientUsage`) and daily routine check-ins (`isDailyRoutineLog`), and selects relevant entities dynamically from entity names/types.
+- **Nightly Memory Dreaming & Crash-Safe Archiving (`src/dream.js`, `POST /memory/dream`)**:
+  - New CLI (`muse-memory-dream`, `npm run dream`, `npm run dream:dry`) and authenticated `POST /memory/dream` endpoint to periodically deduplicate, consolidate, and archive stale observations into `memory-archive.jsonl`.
+  - Strict merge fidelity checks (`validateMergeFidelity`) preserving active IPs, ports, full file paths, semver versions, future dates, and lessons learned, plus ratio guards (`20%` archive / `35%` net reduction) and compact-merge retries.
+  - Two-phase crash-safe commit with pre-write timestamped backups (retaining latest 30), `dream-pending.json` WAL recovery (`recoverPendingTransaction`), unified `MEMORY_FILE` write lock & `beforeHash` verification, unchanged-entity skip, and partial-failure backoff.
+
 ## [v0.5.0] - 2026-12-22
 
 ### Web UI Redesign (`src/ui.html`)
